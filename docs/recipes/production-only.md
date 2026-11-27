@@ -54,6 +54,8 @@ jobs:
           bunny_api_key: ${{ secrets.BUNNY_API_KEY }}
           environment: Production
           releases_to_keep: 5
+          # Rebuilds of one commit, such as for content, never push out the newest release of the 3 commits before.
+          commits_to_keep: 3
 ```
 
 The site answers at `https://main-{repository}-{owner}.b-cdn.net/`, and each release keeps its own URL, `https://{release}-{repository}-{owner}.b-cdn.net/`, until the clean-up deletes it. Every run is a release of its own, also a rerun of the same commit, such as for changed content, so a rollback can go back to the content before it. A custom domain goes on the `main` pull zone in bunny.net's dashboard; the deploy leaves hostnames alone.

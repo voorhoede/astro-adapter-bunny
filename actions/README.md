@@ -6,7 +6,7 @@ GitHub Actions that deploy a site built with `astro-adapter-bunny` to bunny.net.
 | --- | --- |
 | [`deploy`](deploy/action.yml) | Makes a release of the build, checks it on its own URL, then moves the branch's pull zone to it. |
 | [`create-deployment`](create-deployment/action.yml) | Records the deploy in the repository's Deployments and marks the branch's earlier deployments inactive. |
-| [`clean-up`](clean-up/action.yml) | Deletes a branch's releases beyond the newest few, and their deployments. |
+| [`clean-up`](clean-up/action.yml) | Deletes a branch's releases beyond the newest few, and their deployments; with `commits_to_keep`, the newest release of each of the newest commits stays too. |
 | [`teardown`](teardown/action.yml) | Removes a branch's pull zone, its releases and their deployments, such as after a pull request closes. |
 | [`rollback`](rollback/action.yml) | Moves a branch's pull zone back to an earlier release and records it as a deployment. |
 | [`clean-up-orphans`](clean-up-orphans/action.yml) | Deletes releases no deployment refers to, for a scheduled run. |
