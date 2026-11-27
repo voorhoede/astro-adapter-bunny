@@ -37,7 +37,7 @@ Paths are relative to the project root and use forward slashes. bunny.net's cont
 
 A release is one build of one commit, and is not changed once deployed. A rebuild of the same commit, such as for changed content, makes a release of its own:
 
-- **A storage zone** that holds the release's `dist/client` at its root, named after the release and the site, such as `3f9a1c2e-docs-voorhoede`. The release part is eight hex characters of a hash of the workflow run's id and attempt, so a name is never used twice. The release file and the GitHub deployment record its commit.
+- **A storage zone** that holds the release's `dist/client` at its root, named after the release and the site, such as `3f9a1c2e-docs-voorhoede`. The release part is eight hex characters of a hash of the workflow run's id and attempt, so a name is never used twice. The GitHub deployment records its commit.
 - **A middleware Edge Script** with the release's `dist/index.js` and its variables and secrets, named like the zone, only for sites with `dist/index.js`. A script keeps the type it was created with, so it has to be created as a middleware script, not a standalone one.
 - **A release pull zone**, named like the zone, with the storage zone as its origin and the script as its middleware. It points at its release for as long as the release exists, so the release's URL never changes.
 
@@ -60,7 +60,7 @@ Several pull zones can point at the same release. Measured on bunny.net on 2026-
 4. **Check the release pull zone.** The branch pull zone switches only when this passes.
 5. **Switch the branch pull zone** to the release (see below), making it on the branch's first deploy, and check it.
 
-A check reads `.bunny/release.json` at the root of the release's storage zone through the pull zone: it names the release, so it tells two builds of one commit apart.
+A check reads `.bunny/release.json` at the root of the release's storage zone through the pull zone: it names the release and nothing else, since it is public, so it tells two builds of one commit apart without showing the commit or when it was deployed.
 
 A rollback switches a branch pull zone to an earlier release that still exists. No file is uploaded and no hostname moves.
 

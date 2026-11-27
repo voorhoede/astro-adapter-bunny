@@ -36240,8 +36240,9 @@ const pullZoneUrl = (name) => {
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
-* base, with the release's name and the commit it was built from. A check
-* reads it through a pull zone to see which release answers.
+* base, with the release's name and nothing else: it is public, and the name
+* is already in the release's own hostname. A check reads it through a pull
+* zone to see which release answers.
 */
 const RELEASE_FILE = ".bunny/release.json";
 // shared/releases/wait-for-release.ts

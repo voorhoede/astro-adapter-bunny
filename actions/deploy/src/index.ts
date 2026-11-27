@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 import { configurePullZone, createPullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
-import { branchName, branchPullZoneName, commitSha, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
+import { branchName, branchPullZoneName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { waitForRelease } from "../../shared/releases/wait-for-release.ts";
@@ -29,7 +29,6 @@ try {
   checkSecrets({ manifest, secrets });
 
   const config = await loadConfig();
-  const sha = commitSha();
   const name = releaseName();
   const clientDir = manifest.assets.dir;
   const hasScript = manifest.script !== undefined;
@@ -90,7 +89,7 @@ try {
         });
       }
       // Last, so a pull zone that answers with it has every other file.
-      await uploadReleaseFile({ storageZone, release: name, sha });
+      await uploadReleaseFile({ storageZone, release: name });
     })(),
     (async () => {
       if (!script || !manifest.script) {

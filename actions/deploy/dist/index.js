@@ -36104,8 +36104,6 @@ const siteName = () => {
 };
 /** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
 const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
-/** The commit that was built: a pull request's own commit, not the merge commit GitHub makes. */
-const commitSha = () => context.payload.pull_request?.head.sha ?? context.sha;
 /**
 * The name of this run's release, its storage zone, script and pull zone, such
 * as 3f9a1c2e-astro-adapter-bunny-voorhoede: a hash of the workflow run and
@@ -36139,16 +36137,13 @@ const pullZoneUrl = (name) => {
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
-* base, with the release's name and the commit it was built from. A check
-* reads it through a pull zone to see which release answers.
+* base, with the release's name and nothing else: it is public, and the name
+* is already in the release's own hostname. A check reads it through a pull
+* zone to see which release answers.
 */
 const RELEASE_FILE = ".bunny/release.json";
-const uploadReleaseFile = async ({ storageZone, release, sha }) => {
-	const body = new TextEncoder().encode(JSON.stringify({
-		release,
-		commit: sha,
-		deployedAt: (/* @__PURE__ */ new Date()).toISOString()
-	}));
+const uploadReleaseFile = async ({ storageZone, release }) => {
+	const body = new TextEncoder().encode(JSON.stringify({ release }));
 	await uploadFile({
 		storageZone,
 		path: RELEASE_FILE,
@@ -36526,7 +36521,6 @@ try {
 		secrets
 	});
 	const config = await loadConfig();
-	const sha = commitSha();
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
 	const hasScript = manifest.script !== void 0;
@@ -36580,8 +36574,7 @@ try {
 			});
 			await uploadReleaseFile({
 				storageZone,
-				release: name,
-				sha
+				release: name
 			});
 		})(),
 		(async () => {
