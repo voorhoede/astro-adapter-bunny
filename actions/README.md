@@ -75,6 +75,18 @@ BUNNYNET_API_KEY=... node actions/try/run.ts deploy --sha c50ccf3 --branch main 
 
 `--sha` and `--branch` set the run's commit and branch, `--pull-request` runs it as a pull request, and every `name=value` is an input. Inputs left out get their default from `action.yml`.
 
+### Rolling back without GitHub Actions
+
+With `--github`, the runner uses GitHub's own API instead of the stand-in, so a rollback works from a checkout while GitHub Actions is down. It needs the bunny.net key, and a GitHub token that can read and write the repository's deployments:
+
+```sh
+BUNNYNET_API_KEY=... GITHUB_TOKEN=$(gh auth token) node actions/try/run.ts rollback --github \
+  --repository owner/repo --branch main \
+  site=docs working_directory=sites/docs environment=Production release=3f9a1c2e
+```
+
+It records the rollback as a deployment, as the action does in a workflow.
+
 ## Developing
 
 `shared/` holds what several actions use: bunny.net's API (`bunny/`), names and deployments from GitHub's context (`github/`), and making, switching and deleting releases (`releases/`). Each action is bundled on its own into `dist/index.js`, which GitHub runs as it is, so the bundles are committed:
