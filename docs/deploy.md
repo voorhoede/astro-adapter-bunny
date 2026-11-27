@@ -184,10 +184,11 @@ Only the policy is listed: other headers Astro saw while prerendering, such as a
 
 Translate the file into edge rules with the action "Set response header", one group per header name. Every rule has the trigger "the response header is missing" (trigger "Response header", match none of `*`), which keeps a header a route sets itself:
 
-- **One value for every URL**: the value of `/*` when the file has that path, else the most common value. Its rule has no other trigger.
-- **Every other value** gets a rule per wildcard path and a rule per 5 exact paths, with a URL trigger for those paths. Use the same anchored pattern as for redirects.
+- **The value of `/*`** goes on every URL. Its rule has no other trigger.
+- **Every other value** gets a rule per wildcard path and a rule per 5 exact paths, with a URL trigger for those paths. Use the same anchored pattern as for redirects. A value only some paths have stays on those paths, however many there are.
+- **A line `! Name`** under a path leaves that header off the path, as in Netlify's and Cloudflare's `_headers`. Every rule for that header gets a URL trigger that matches none of those paths. With the "missing" trigger and its own paths, a rule has room for 3 such triggers, so 15 paths.
 
-Where two rules set the same header on one URL, the rule with the higher `OrderIndex` wins, whatever order they were made in, and the "missing" trigger looks at the response from the origin, not at a header an earlier rule set. So give the rules an `OrderIndex` from general to specific: the values for every URL, then the wildcard paths, shortest first, then the exact paths. A list of exceptions instead does not scale: a rule takes 5 triggers of 5 patterns, so about 20 paths with another value already break it.
+Where two rules set the same header on one URL, the rule with the higher `OrderIndex` wins, whatever order they were made in, and the "missing" trigger looks at the response from the origin, not at a header an earlier rule set. So give the rules an `OrderIndex` from general to specific: the value of `/*`, then the other wildcard paths, shortest first, then the exact paths. A list of exceptions instead does not scale: a rule takes 5 triggers of 5 patterns, so about 20 paths with another value already break it.
 
 Measured on bunny.net on 2026-11-27: two rules on one URL, created in both orders and with both `OrderIndex` values; and a build whose `_headers` has `/*` with a `frame-ancestors` policy and 21 pages with their own: every page got its own policy, every other file `frame-ancestors`, and an on-demand page kept its own. On a pull zone created moments before, the rules and the script answered about 20 seconds after the release file did.
 

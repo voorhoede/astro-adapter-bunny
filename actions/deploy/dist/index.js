@@ -36313,6 +36313,7 @@ const urlTrigger = (patterns, matching) => ({
 	PatternMatches: patterns,
 	PatternMatchingType: matching
 });
+const MAX_TRIGGERS = 5;
 const chunks = (items) => {
 	const result = [];
 	for (let i = 0; i < items.length; i += 5) result.push(items.slice(i, i + 5));
@@ -36377,56 +36378,75 @@ const redirectTarget = (segments, target) => {
 	})}`;
 };
 /**
-* Per header: one rule with the value for every URL, which is the value of
-* `/*` when the file has it, else the most common; then a rule per other value
-* and kind of path. Each only sets the header when the response from the
-* origin has none, so a route's own header stays.
+* Per header: a rule per value and kind of path, setting the header where the
+* response from the origin has none, so a route's own header stays. Only the
+* value of `/*` goes on every URL; a value for some paths stays on those.
 *
 * Where two rules match one URL, the one with the higher OrderIndex wins
-* (measured on 2026-11-27), so the rules are ordered from general to specific:
-* the value for every URL, then wildcard paths, shortest first, then exact
-* paths. That needs no list of exceptions, which would run into bunny.net's
-* limit of 5 triggers per rule.
+* (measured on 2026-11-27), so the rules go from general to specific: `/*`,
+* then other wildcard paths, shortest first, then exact paths.
+*
+* A line `! Name` under a path leaves that header off the path, as Netlify's
+* and Cloudflare's `_headers` do: every rule for the header gets a trigger
+* that matches none of those paths.
 */
 const headerRules = (file) => {
 	const byHeader = /* @__PURE__ */ new Map();
+	const detached = /* @__PURE__ */ new Map();
 	let path;
 	for (const line of lines(file)) {
 		if (line.startsWith("/")) {
 			path = line;
 			continue;
 		}
+		if (!path) continue;
+		if (line.startsWith("!")) {
+			const name = line.slice(1).trim();
+			detached.set(name, [...detached.get(name) ?? [], path]);
+			continue;
+		}
 		const colon = line.indexOf(":");
-		if (!path || colon === -1) continue;
+		if (colon === -1) continue;
 		const name = line.slice(0, colon).trim();
 		const value = line.slice(colon + 1).trim();
 		const values = byHeader.get(name) ?? /* @__PURE__ */ new Map();
 		values.set(value, [...values.get(value) ?? [], path]);
 		byHeader.set(name, values);
 	}
-	const everywhere = [];
-	const specific = [];
+	const ranked = [];
 	for (const [name, values] of byHeader) {
-		const sorted = [...values].sort((a, b) => b[1].length - a[1].length);
-		const first = sorted.find(([, paths]) => paths.includes("/*")) ?? sorted[0];
-		if (!first) continue;
 		const missing = {
 			Type: 2,
 			Parameter1: name,
 			PatternMatches: ["*"],
 			PatternMatchingType: 2
 		};
-		const rule = (description, value, triggers) => ({
-			Description: `${RULE_PREFIX}header ${description}`,
-			Enabled: true,
-			ActionType: 5,
-			ActionParameter1: name,
-			ActionParameter2: value,
-			TriggerMatchingType: 1,
-			Triggers: [missing, ...triggers]
-		});
-		everywhere.push(rule(name, first[0], []));
-		sorted.filter((entry) => entry !== first).forEach(([value, paths], index) => {
+		const without = chunks((detached.get(name) ?? []).map(anchored)).map((patterns) => urlTrigger(patterns, 2));
+		const rule = (description, value, triggers) => {
+			const all = [
+				missing,
+				...triggers,
+				...without
+			];
+			if (all.length > MAX_TRIGGERS) throw new Error(`The ${name} header leaves out more paths with ! than an edge rule can hold: ${all.length} triggers, ${MAX_TRIGGERS} at most.`);
+			return {
+				Description: `${RULE_PREFIX}header ${description}`,
+				Enabled: true,
+				ActionType: 5,
+				ActionParameter1: name,
+				ActionParameter2: value,
+				TriggerMatchingType: 1,
+				Triggers: all
+			};
+		};
+		[...values].forEach(([value, paths], index) => {
+			if (paths.includes("/*")) {
+				ranked.push({
+					rule: rule(name, value, []),
+					rank: 0
+				});
+				return;
+			}
 			const wildcards = paths.filter((path) => path.includes("*"));
 			const exact = paths.filter((path) => !path.includes("*"));
 			[...wildcards.map((path) => ({
@@ -36436,14 +36456,14 @@ const headerRules = (file) => {
 				paths: group,
 				rank: Infinity
 			}))].forEach((group, part) => {
-				specific.push({
+				ranked.push({
 					rule: rule(`${name} ${index + 1}.${part + 1}`, value, [urlTrigger(group.paths.map(anchored), 0)]),
 					rank: group.rank
 				});
 			});
 		});
 	}
-	return [...everywhere, ...specific.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule)];
+	return ranked.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule);
 };
 // deploy/src/check-secrets.ts
 /** Stops before anything is made on bunny.net when an astro:env secret the build requires has no value. */
