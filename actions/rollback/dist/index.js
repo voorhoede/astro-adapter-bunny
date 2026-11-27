@@ -16691,6 +16691,9 @@ const requestList = async (path, search) => {
 		if (!result.HasMoreItems) return items;
 	}
 };
+// shared/bunny/edge-rules.ts
+/** Every rule an action makes starts with this, so it replaces only its own rules. */
+const RULE_PREFIX = "astro-adapter-bunny: ";
 const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "edgerules");
 /**
 * Makes the actions' rules on a pull zone match `rules`. A rule with the same
@@ -36237,6 +36240,10 @@ const pullZoneUrl = (name) => {
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
 };
+// shared/releases/release-rules.ts
+const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
+/** The rules of a release's build, read back from its own pull zone, without the ones only that pull zone has. */
+const buildRules = (rules) => rules.filter((rule) => rule.Description !== NOINDEX);
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
@@ -36394,7 +36401,7 @@ try {
 	if (!storageZone) throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
 	const releasePullZone = await getPullZone({ name });
 	if (!releasePullZone) throw new Error(`Release ${name} has no pull zone of its own, so its edge rules are unknown.`);
-	const rules = await readEdgeRules({ pullZoneId: releasePullZone.Id });
+	const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
 	const script = await getScript({ name });
 	const config = await loadConfig();
 	const secrets = parseLines(getMultilineInput("secrets"));

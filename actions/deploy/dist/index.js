@@ -36150,6 +36150,28 @@ const uploadReleaseFile = async ({ storageZone, release }) => {
 		body
 	});
 };
+// shared/releases/release-rules.ts
+const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
+/**
+* The rules of a release's own pull zone: those of its build, and one that
+* keeps its own URL out of search engines, also for a release of production.
+* The rule only matches that pull zone's hostname, so it does nothing should
+* it end up on another pull zone.
+*/
+const releaseRules = ({ name, rules }) => [...rules, {
+	Description: NOINDEX,
+	Enabled: true,
+	ActionType: 5,
+	ActionParameter1: "X-Robots-Tag",
+	ActionParameter2: "noindex",
+	TriggerMatchingType: 0,
+	Triggers: [{
+		Type: 0,
+		PatternMatches: [`${pullZoneUrl(name).origin}/*`],
+		PatternMatchingType: 0
+	}],
+	OrderIndex: rules.length
+}];
 // shared/releases/wait-for-release.ts
 /**
 * Waits until a pull zone answers with a release: its release file names it.
@@ -36556,7 +36578,10 @@ try {
 				name,
 				storageZoneId: storageZone.Id,
 				scriptId: script?.Id,
-				rules,
+				rules: releaseRules({
+					name,
+					rules
+				}),
 				settings: config.pullZone
 			});
 		})(),

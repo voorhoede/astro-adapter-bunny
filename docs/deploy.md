@@ -39,7 +39,7 @@ A release is one build of one commit, and is not changed once deployed. A rebuil
 
 - **A storage zone** that holds the release's `dist/client` at its root, named after the release and the site, such as `3f9a1c2e-docs-voorhoede`. The release part is eight hex characters of a hash of the workflow run's id and attempt, so a name is never used twice. The GitHub deployment records its commit.
 - **A middleware Edge Script** with the release's `dist/index.js` and its variables and secrets, named like the zone, only for sites with `dist/index.js`. A script keeps the type it was created with, so it has to be created as a middleware script, not a standalone one.
-- **A release pull zone**, named like the zone, with the storage zone as its origin and the script as its middleware. It points at its release for as long as the release exists, so the release's URL never changes.
+- **A release pull zone**, named like the zone, with the storage zone as its origin and the script as its middleware. It points at its release for as long as the release exists, so the release's URL never changes. One more rule there sets `X-Robots-Tag: noindex` on every URL of its own hostname, so search engines keep to the site's own domain; it matches no other hostname, and a rollback leaves it out when it copies the release's rules to a branch pull zone.
 
 The storage zone and the script do not refer to each other; only a pull zone links them. So the release pull zone can be made only once both exist.
 

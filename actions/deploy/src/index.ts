@@ -6,6 +6,7 @@ import { createScript, getScript, publishScript } from "../../shared/bunny/scrip
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { branchName, branchPullZoneName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
+import { releaseRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { waitForRelease } from "../../shared/releases/wait-for-release.ts";
 import { loadConfig } from "../../shared/config.ts";
@@ -74,7 +75,7 @@ try {
         name,
         storageZoneId: storageZone.Id,
         scriptId: script?.Id,
-        rules,
+        rules: releaseRules({ name, rules }),
         settings: config.pullZone,
       });
     })(),
