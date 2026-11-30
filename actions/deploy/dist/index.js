@@ -16671,14 +16671,17 @@ const requestList = async (path, search) => {
 const RULE_PREFIX = "astro-adapter-bunny: ";
 const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "edgerules");
 /**
-* Makes the actions' rules on a pull zone match `rules`. A rule with the same
-* description is updated in place, so a header never goes missing in between;
-* then the actions' rules the build no longer has are deleted. A rule without
-* the prefix belongs to the site owner, and a read-only rule cannot change.
+* The requests that make the actions' rules on a pull zone match `rules`, read
+* from the pull zone now and sent later, so a switch can send them together
+* with its own call. A rule with the same description is updated in place, so
+* a header never goes missing in between; the actions' rules the build no
+* longer has are deleted. A rule without the prefix belongs to the site owner,
+* and a read-only rule cannot change. bunny.net takes one rule per request.
 */
-const applyEdgeRules = async ({ pullZoneId, rules }) => {
+const edgeRuleChanges = async ({ pullZoneId, rules }) => {
 	const ours = (await request$1("GET", posix.join("pullzone", String(pullZoneId)))).EdgeRules.filter((rule) => rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly);
-	for (const rule of rules) {
+	const wanted = new Set(rules.map((rule) => rule.Description));
+	return [...rules.map((rule) => async () => {
 		const existing = ours.find((current) => current.Description === rule.Description);
 		let body = rule;
 		if (existing) body = {
@@ -16686,9 +16689,9 @@ const applyEdgeRules = async ({ pullZoneId, rules }) => {
 			Guid: existing.Guid
 		};
 		await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
-	}
-	const wanted = new Set(rules.map((rule) => rule.Description));
-	for (const rule of ours) if (!wanted.has(rule.Description)) await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+	}), ...ours.filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
+		await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+	})];
 };
 /**
 * The actions' rules on a pull zone, without the fields bunny.net adds, so a
@@ -16739,27 +16742,30 @@ const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, set
 		CacheControlMaxAgeOverride: 2592e3,
 		CacheControlPublicMaxAgeOverride: 0
 	};
-	await request$1("POST", posix.join("pullzone", String(id)), { body: {
-		...settings,
-		OriginType: 2,
-		StorageZoneId: storageZoneId,
-		MiddlewareScriptId: scriptId ?? null,
-		EnableSmartCache: false,
-		IgnoreQueryStrings: false,
-		DisableCookies: false,
-		EnableCacheSlice: false,
-		...cache
-	} });
-	const hostname = new URL("https://b-cdn.net");
-	hostname.hostname = `${name}.b-cdn.net`;
-	await request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-		Hostname: hostname.hostname,
-		ForceSSL: true
-	} });
-	await applyEdgeRules({
+	const ruleChanges = await edgeRuleChanges({
 		pullZoneId: id,
 		rules
 	});
+	const hostname = new URL("https://b-cdn.net");
+	hostname.hostname = `${name}.b-cdn.net`;
+	await Promise.all([
+		request$1("POST", posix.join("pullzone", String(id)), { body: {
+			...settings,
+			OriginType: 2,
+			StorageZoneId: storageZoneId,
+			MiddlewareScriptId: scriptId ?? null,
+			EnableSmartCache: false,
+			IgnoreQueryStrings: false,
+			DisableCookies: false,
+			EnableCacheSlice: false,
+			...cache
+		} }),
+		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+			Hostname: hostname.hostname,
+			ForceSSL: true
+		} }),
+		...ruleChanges.map((change) => change())
+	]);
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {

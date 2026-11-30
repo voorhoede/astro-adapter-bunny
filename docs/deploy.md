@@ -80,7 +80,7 @@ Measured on bunny.net on 2026-11-23, with every request reaching edge servers in
 
 Untested: switching from other regions, and switching a pull zone without a script, as a static site has.
 
-The redirect and header rules belong to the pull zone, not to the release, so they change in a separate step after the switch. Until they do, a prerendered page of the new release can get the Content-Security-Policy of the old one. How long that lasts is untested.
+The redirect and header rules belong to the pull zone, not to the release, and bunny.net takes one rule per request and none in the pull zone's own call. So send the switch and every rule request at the same time, then purge. Measured on bunny.net on 2026-11-30, polling a page and its header every 100 ms: with the rules sent one after another, a page of the new release got the old release's header for 4.8 s in one switch of three; with everything sent at once, for 4.3 s in one switch of eight, and not at all in the other seven. The rest is how fast bunny.net spreads a change over its edge. Until it has, a prerendered page can get the Content-Security-Policy of the other release, which blocks its inline scripts and styles until the visitor reloads.
 
 ## Pull zone settings
 

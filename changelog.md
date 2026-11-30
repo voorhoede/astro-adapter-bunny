@@ -7,7 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- A site with a script sets the headers of `_headers` itself, on every response that lacks them, so they switch together with the release. Edge rules for headers are made for static sites only.
 - `! Name` under a path in `_headers` leaves that header off the path.
 - A release's own URL answers with `X-Robots-Tag: noindex`; the branch's URL does not.
 - `clean-up` takes `commits_to_keep`: the newest release of each of the newest commits stays too, so rebuilds for content do not push out the code before them.
@@ -16,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - A header set for some paths in `_headers` stays on those paths; only the value of `/*` goes on every URL. Before, the most common value went on every URL.
 - `.bunny/release.json` holds only the release's name, no commit or time.
+- A switch sends the pull zone's own call and every edge rule at the same time, instead of one after another.
 
 ## [0.2.0] - 2026-11-27
 

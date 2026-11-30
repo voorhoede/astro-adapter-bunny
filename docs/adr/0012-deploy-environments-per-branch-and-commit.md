@@ -89,7 +89,7 @@ For the choices that are not about the build, such as storage region, tier and r
 - Bad: a switch is correct only with `OriginType` in the call and a purge after it; without either, the edge kept serving the old storage zone for minutes, with or without the new script.
 - Bad: variables and secrets belong to a release's script, so a deploy sets them all again, and a rollback brings back the values its release had unless it is given the current ones.
 - Bad: a site needs a pull zone per kept release, plus one per branch, against 500 per account by default, and every one of them needs the pull zone settings and the edge rules for redirects and headers.
-- Bad: a static site's edge rules belong to a pull zone and are set after its storage zone, so for a moment after a switch a page of the new release can get a header of the old one. A site with a script sets the headers of `_headers` itself, so they switch with its release.
+- Bad: edge rules belong to a pull zone and take a request each, so they cannot switch in the same call as the storage zone. Sent at the same moment, a page of the new release still got the old release's header for about 4 s in one switch of eight.
 - Bad: after a switch, a page that is open answers 404 for late assets of its own release, and its server islands and actions run the new release, until the visitor reloads.
 
 ### Confirmation
