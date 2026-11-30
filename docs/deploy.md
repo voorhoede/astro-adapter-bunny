@@ -46,7 +46,7 @@ The storage zone and the script do not refer to each other; only a pull zone lin
 Two more kinds of pull zone move between releases, pointing at one by its storage zone and its script:
 
 - **A branch pull zone** per branch that deploys, which serves as that branch's preview and moves to its newest release.
-Production is the branch pull zone of the production branch; the site's custom hostnames go on it, added once by hand.
+Production is the branch pull zone of the production branch; the site's custom hostnames go on it, added once by hand. A switch sends only the fields it sets, so hostnames stay. Measured on bunny.net on 2026-11-30: a custom hostname on a branch pull zone kept its settings through a deploy and a rollback, and after the rollback served the release the branch pointed at.
 
 Several pull zones can point at the same release. Measured on bunny.net on 2026-11-23: one middleware script served two pull zones at once, each from its own storage zone, and the script's `LinkedPullZones` listed both.
 
