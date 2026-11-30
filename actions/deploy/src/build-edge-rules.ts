@@ -6,17 +6,19 @@ import type { EdgeRule, Trigger } from "../../shared/bunny/types/edgerule.ts";
 import type { BuildManifest } from "./manifest.ts";
 
 /**
- * The edge rules a build needs, as docs/deploy.md describes them: header
- * rules from `_headers` for every site, and for a static site also asset
- * caching, the trailing slash and the redirects from `_redirects`. A site with
+ * The edge rules a build needs, as docs/deploy.md describes them: for a
+ * static site, header rules from `_headers`, asset caching, the trailing slash
+ * and the redirects from `_redirects`. A site with
  * a script answers those itself, and answers a POST with 308 where a rule
  * answers 301.
  */
 export const buildEdgeRules = ({ manifest, files }: { manifest: BuildManifest; files: string[] }) => {
   const { redirects, headers, base, assetsDir, trailingSlash } = manifest.astroAdapterBunny;
-  const rules: EdgeRule[] = [...headerRules(read(headers))];
+  const rules: EdgeRule[] = [];
 
+  // A site with a script sets the headers of `_headers` itself, so they switch with its release; rules on the pull zone switch a moment later.
   if (!manifest.script) {
+    rules.push(...headerRules(read(headers)));
     rules.push(assetCacheRule(posix.join(base, assetsDir)));
     // Only 'always': a rule for 'never' redirected a URL with a query string to itself, a loop.
     if (trailingSlash === "always") {

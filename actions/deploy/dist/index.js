@@ -36298,16 +36298,17 @@ const pullZoneSettings = ({ regions, minimumTls, anonymizeIps }) => {
 };
 // deploy/src/build-edge-rules.ts
 /**
-* The edge rules a build needs, as docs/deploy.md describes them: header
-* rules from `_headers` for every site, and for a static site also asset
-* caching, the trailing slash and the redirects from `_redirects`. A site with
+* The edge rules a build needs, as docs/deploy.md describes them: for a
+* static site, header rules from `_headers`, asset caching, the trailing slash
+* and the redirects from `_redirects`. A site with
 * a script answers those itself, and answers a POST with 308 where a rule
 * answers 301.
 */
 const buildEdgeRules = ({ manifest, files }) => {
 	const { redirects, headers, base, assetsDir, trailingSlash } = manifest.astroAdapterBunny;
-	const rules = [...headerRules(read(headers))];
+	const rules = [];
 	if (!manifest.script) {
+		rules.push(...headerRules(read(headers)));
 		rules.push(assetCacheRule(posix.join(base, assetsDir)));
 		if (trailingSlash === "always") rules.push(trailingSlashRule({
 			base,
