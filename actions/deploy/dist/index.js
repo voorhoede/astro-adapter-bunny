@@ -16671,14 +16671,17 @@ const requestList = async (path, search) => {
 const RULE_PREFIX = "astro-adapter-bunny: ";
 const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "edgerules");
 /**
-* Makes the actions' rules on a pull zone match `rules`. A rule with the same
-* description is updated in place, so a header never goes missing in between;
-* then the actions' rules the build no longer has are deleted. A rule without
-* the prefix belongs to the site owner, and a read-only rule cannot change.
+* The requests that make the actions' rules on a pull zone match `rules`, read
+* from the pull zone now and sent later, so a switch can send them together
+* with its own call. A rule with the same description is updated in place, so
+* a header never goes missing in between; the actions' rules the build no
+* longer has are deleted. A rule without the prefix belongs to the site owner,
+* and a read-only rule cannot change. bunny.net takes one rule per request.
 */
-const applyEdgeRules = async ({ pullZoneId, rules }) => {
+const edgeRuleChanges = async ({ pullZoneId, rules }) => {
 	const ours = (await request$1("GET", posix.join("pullzone", String(pullZoneId)))).EdgeRules.filter((rule) => rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly);
-	for (const rule of rules) {
+	const wanted = new Set(rules.map((rule) => rule.Description));
+	return [...rules.map((rule) => async () => {
 		const existing = ours.find((current) => current.Description === rule.Description);
 		let body = rule;
 		if (existing) body = {
@@ -16686,9 +16689,9 @@ const applyEdgeRules = async ({ pullZoneId, rules }) => {
 			Guid: existing.Guid
 		};
 		await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
-	}
-	const wanted = new Set(rules.map((rule) => rule.Description));
-	for (const rule of ours) if (!wanted.has(rule.Description)) await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+	}), ...ours.filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
+		await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+	})];
 };
 /**
 * The actions' rules on a pull zone, without the fields bunny.net adds, so a
@@ -16739,27 +16742,30 @@ const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, set
 		CacheControlMaxAgeOverride: 2592e3,
 		CacheControlPublicMaxAgeOverride: 0
 	};
-	await request$1("POST", posix.join("pullzone", String(id)), { body: {
-		...settings,
-		OriginType: 2,
-		StorageZoneId: storageZoneId,
-		MiddlewareScriptId: scriptId ?? null,
-		EnableSmartCache: false,
-		IgnoreQueryStrings: false,
-		DisableCookies: false,
-		EnableCacheSlice: false,
-		...cache
-	} });
-	const hostname = new URL("https://b-cdn.net");
-	hostname.hostname = `${name}.b-cdn.net`;
-	await request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-		Hostname: hostname.hostname,
-		ForceSSL: true
-	} });
-	await applyEdgeRules({
+	const ruleChanges = await edgeRuleChanges({
 		pullZoneId: id,
 		rules
 	});
+	const hostname = new URL("https://b-cdn.net");
+	hostname.hostname = `${name}.b-cdn.net`;
+	await Promise.all([
+		request$1("POST", posix.join("pullzone", String(id)), { body: {
+			...settings,
+			OriginType: 2,
+			StorageZoneId: storageZoneId,
+			MiddlewareScriptId: scriptId ?? null,
+			EnableSmartCache: false,
+			IgnoreQueryStrings: false,
+			DisableCookies: false,
+			EnableCacheSlice: false,
+			...cache
+		} }),
+		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+			Hostname: hostname.hostname,
+			ForceSSL: true
+		} }),
+		...ruleChanges.map((change) => change())
+	]);
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
@@ -36104,8 +36110,6 @@ const siteName = () => {
 };
 /** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
 const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
-/** The commit that was built: a pull request's own commit, not the merge commit GitHub makes. */
-const commitSha = () => context.payload.pull_request?.head.sha ?? context.sha;
 /**
 * The name of this run's release, its storage zone, script and pull zone, such
 * as 3f9a1c2e-astro-adapter-bunny-voorhoede: a hash of the workflow run and
@@ -36139,22 +36143,41 @@ const pullZoneUrl = (name) => {
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
-* base, with the release's name and the commit it was built from. A check
-* reads it through a pull zone to see which release answers.
+* base, with the release's name and nothing else: it is public, and the name
+* is already in the release's own hostname. A check reads it through a pull
+* zone to see which release answers.
 */
 const RELEASE_FILE = ".bunny/release.json";
-const uploadReleaseFile = async ({ storageZone, release, sha }) => {
-	const body = new TextEncoder().encode(JSON.stringify({
-		release,
-		commit: sha,
-		deployedAt: (/* @__PURE__ */ new Date()).toISOString()
-	}));
+const uploadReleaseFile = async ({ storageZone, release }) => {
+	const body = new TextEncoder().encode(JSON.stringify({ release }));
 	await uploadFile({
 		storageZone,
 		path: RELEASE_FILE,
 		body
 	});
 };
+// shared/releases/release-rules.ts
+const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
+/**
+* The rules of a release's own pull zone: those of its build, and one that
+* keeps its own URL out of search engines, also for a release of production.
+* The rule only matches that pull zone's hostname, so it does nothing should
+* it end up on another pull zone.
+*/
+const releaseRules = ({ name, rules }) => [...rules, {
+	Description: NOINDEX,
+	Enabled: true,
+	ActionType: 5,
+	ActionParameter1: "X-Robots-Tag",
+	ActionParameter2: "noindex",
+	TriggerMatchingType: 0,
+	Triggers: [{
+		Type: 0,
+		PatternMatches: [`${pullZoneUrl(name).origin}/*`],
+		PatternMatchingType: 0
+	}],
+	OrderIndex: rules.length
+}];
 // shared/releases/wait-for-release.ts
 /**
 * Waits until a pull zone answers with a release: its release file names it.
@@ -36313,6 +36336,7 @@ const urlTrigger = (patterns, matching) => ({
 	PatternMatches: patterns,
 	PatternMatchingType: matching
 });
+const MAX_TRIGGERS = 5;
 const chunks = (items) => {
 	const result = [];
 	for (let i = 0; i < items.length; i += 5) result.push(items.slice(i, i + 5));
@@ -36377,56 +36401,75 @@ const redirectTarget = (segments, target) => {
 	})}`;
 };
 /**
-* Per header: one rule with the value for every URL, which is the value of
-* `/*` when the file has it, else the most common; then a rule per other value
-* and kind of path. Each only sets the header when the response from the
-* origin has none, so a route's own header stays.
+* Per header: a rule per value and kind of path, setting the header where the
+* response from the origin has none, so a route's own header stays. Only the
+* value of `/*` goes on every URL; a value for some paths stays on those.
 *
 * Where two rules match one URL, the one with the higher OrderIndex wins
-* (measured on 2026-11-27), so the rules are ordered from general to specific:
-* the value for every URL, then wildcard paths, shortest first, then exact
-* paths. That needs no list of exceptions, which would run into bunny.net's
-* limit of 5 triggers per rule.
+* (measured on 2026-11-27), so the rules go from general to specific: `/*`,
+* then other wildcard paths, shortest first, then exact paths.
+*
+* A line `! Name` under a path leaves that header off the path, as Netlify's
+* and Cloudflare's `_headers` do: every rule for the header gets a trigger
+* that matches none of those paths.
 */
 const headerRules = (file) => {
 	const byHeader = /* @__PURE__ */ new Map();
+	const detached = /* @__PURE__ */ new Map();
 	let path;
 	for (const line of lines(file)) {
 		if (line.startsWith("/")) {
 			path = line;
 			continue;
 		}
+		if (!path) continue;
+		if (line.startsWith("!")) {
+			const name = line.slice(1).trim();
+			detached.set(name, [...detached.get(name) ?? [], path]);
+			continue;
+		}
 		const colon = line.indexOf(":");
-		if (!path || colon === -1) continue;
+		if (colon === -1) continue;
 		const name = line.slice(0, colon).trim();
 		const value = line.slice(colon + 1).trim();
 		const values = byHeader.get(name) ?? /* @__PURE__ */ new Map();
 		values.set(value, [...values.get(value) ?? [], path]);
 		byHeader.set(name, values);
 	}
-	const everywhere = [];
-	const specific = [];
+	const ranked = [];
 	for (const [name, values] of byHeader) {
-		const sorted = [...values].sort((a, b) => b[1].length - a[1].length);
-		const first = sorted.find(([, paths]) => paths.includes("/*")) ?? sorted[0];
-		if (!first) continue;
 		const missing = {
 			Type: 2,
 			Parameter1: name,
 			PatternMatches: ["*"],
 			PatternMatchingType: 2
 		};
-		const rule = (description, value, triggers) => ({
-			Description: `${RULE_PREFIX}header ${description}`,
-			Enabled: true,
-			ActionType: 5,
-			ActionParameter1: name,
-			ActionParameter2: value,
-			TriggerMatchingType: 1,
-			Triggers: [missing, ...triggers]
-		});
-		everywhere.push(rule(name, first[0], []));
-		sorted.filter((entry) => entry !== first).forEach(([value, paths], index) => {
+		const without = chunks((detached.get(name) ?? []).map(anchored)).map((patterns) => urlTrigger(patterns, 2));
+		const rule = (description, value, triggers) => {
+			const all = [
+				missing,
+				...triggers,
+				...without
+			];
+			if (all.length > MAX_TRIGGERS) throw new Error(`The ${name} header leaves out more paths with ! than an edge rule can hold: ${all.length} triggers, ${MAX_TRIGGERS} at most.`);
+			return {
+				Description: `${RULE_PREFIX}header ${description}`,
+				Enabled: true,
+				ActionType: 5,
+				ActionParameter1: name,
+				ActionParameter2: value,
+				TriggerMatchingType: 1,
+				Triggers: all
+			};
+		};
+		[...values].forEach(([value, paths], index) => {
+			if (paths.includes("/*")) {
+				ranked.push({
+					rule: rule(name, value, []),
+					rank: 0
+				});
+				return;
+			}
 			const wildcards = paths.filter((path) => path.includes("*"));
 			const exact = paths.filter((path) => !path.includes("*"));
 			[...wildcards.map((path) => ({
@@ -36436,14 +36479,14 @@ const headerRules = (file) => {
 				paths: group,
 				rank: Infinity
 			}))].forEach((group, part) => {
-				specific.push({
+				ranked.push({
 					rule: rule(`${name} ${index + 1}.${part + 1}`, value, [urlTrigger(group.paths.map(anchored), 0)]),
 					rank: group.rank
 				});
 			});
 		});
 	}
-	return [...everywhere, ...specific.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule)];
+	return ranked.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule);
 };
 // deploy/src/check-secrets.ts
 /** Stops before anything is made on bunny.net when an astro:env secret the build requires has no value. */
@@ -36506,7 +36549,6 @@ try {
 		secrets
 	});
 	const config = await loadConfig();
-	const sha = commitSha();
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
 	const hasScript = manifest.script !== void 0;
@@ -36542,7 +36584,10 @@ try {
 				name,
 				storageZoneId: storageZone.Id,
 				scriptId: script?.Id,
-				rules,
+				rules: releaseRules({
+					name,
+					rules
+				}),
 				settings: config.pullZone
 			});
 		})(),
@@ -36560,8 +36605,7 @@ try {
 			});
 			await uploadReleaseFile({
 				storageZone,
-				release: name,
-				sha
+				release: name
 			});
 		})(),
 		(async () => {

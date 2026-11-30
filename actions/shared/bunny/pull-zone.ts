@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { request, requestList } from "./request.ts";
 import type { EdgeRule } from "./types/edgerule.ts";
 import type { ForceSSL, PullZone, PullZoneResponse, PullZoneUpdate } from "./types/pullzone.ts";
-import { applyEdgeRules } from "./edge-rules.ts";
+import { edgeRuleChanges } from "./edge-rules.ts";
 
 export const getPullZone = async ({ name }: { name: string }) => {
   const pullZones = await listPullZones({ search: name });
@@ -56,8 +56,17 @@ export const configurePullZone = async ({
     cache = { CacheControlMaxAgeOverride: 2592000, CacheControlPublicMaxAgeOverride: 0 };
   }
 
-  // Origin type, storage zone and script in one call: without OriginType, bunny.net kept the old storage zone.
-  await request("POST", posix.join("pullzone", String(id)), {
+  // Read first, so the rule requests below go out at the same moment as the switch.
+  const ruleChanges = await edgeRuleChanges({ pullZoneId: id, rules });
+
+  const hostname = new URL("https://b-cdn.net");
+  hostname.hostname = `${name}.b-cdn.net`;
+
+  // The switch and every rule at once: bunny.net takes no rules in the pull zone's own call, and one after another,
+  // a pull zone served the new release with the old release's headers for seconds.
+  await Promise.all([
+    // Origin type, storage zone and script in one call: without OriginType, bunny.net kept the old storage zone.
+    request("POST", posix.join("pullzone", String(id)), {
     body: {
       // The site's own choices first, so the settings below that a release needs always win.
       ...settings,
@@ -70,13 +79,10 @@ export const configurePullZone = async ({
       EnableCacheSlice: false,
       ...cache,
     } satisfies PullZoneUpdate,
-  });
-
-  const hostname = new URL("https://b-cdn.net");
-  hostname.hostname = `${name}.b-cdn.net`;
-  await request("POST", posix.join("pullzone", String(id), "setForceSSL"), {
-    body: { Hostname: hostname.hostname, ForceSSL: true } satisfies ForceSSL,
-  });
-
-  await applyEdgeRules({ pullZoneId: id, rules });
+    }),
+    request("POST", posix.join("pullzone", String(id), "setForceSSL"), {
+      body: { Hostname: hostname.hostname, ForceSSL: true } satisfies ForceSSL,
+    }),
+    ...ruleChanges.map((change) => change()),
+  ]);
 };

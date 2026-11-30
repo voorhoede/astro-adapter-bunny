@@ -15,6 +15,9 @@ inputs:
   releases_to_keep:
     description: How many of the branch's newest releases stay; older ones are deleted, unless a pull zone still serves them
     default: "3"
+  commits_to_keep:
+    description: Of how many of the branch's newest commits the newest release also stays, so rebuilds of one commit, such as for content, do not push out the releases of the code before it
+    default: "0"
   github_token:
     description: Reads and deletes the environment's deployments
     default: ${{ github.token }}

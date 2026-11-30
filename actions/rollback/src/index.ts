@@ -5,6 +5,7 @@ import { getScript, updateScriptValues } from "../../shared/bunny/script.ts";
 import { getStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { createDeployment, deployedReleases, isProductionDeployment } from "../../shared/github/deployments.ts";
 import { branchName, branchPullZoneName, siteName } from "../../shared/github/names.ts";
+import { buildRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { loadConfig } from "../../shared/config.ts";
 import { parseLines } from "../../shared/parse-lines.ts";
@@ -32,7 +33,7 @@ try {
   if (!releasePullZone) {
     throw new Error(`Release ${name} has no pull zone of its own, so its edge rules are unknown.`);
   }
-  const rules = await readEdgeRules({ pullZoneId: releasePullZone.Id });
+  const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
   const script = await getScript({ name });
   const config = await loadConfig();
 

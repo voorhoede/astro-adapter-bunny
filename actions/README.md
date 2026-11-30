@@ -6,7 +6,7 @@ GitHub Actions that deploy a site built with `astro-adapter-bunny` to bunny.net.
 | --- | --- |
 | [`deploy`](deploy/action.yml) | Makes a release of the build, checks it on its own URL, then moves the branch's pull zone to it. |
 | [`create-deployment`](create-deployment/action.yml) | Records the deploy in the repository's Deployments and marks the branch's earlier deployments inactive. |
-| [`clean-up`](clean-up/action.yml) | Deletes a branch's releases beyond the newest few, and their deployments. |
+| [`clean-up`](clean-up/action.yml) | Deletes a branch's releases beyond the newest few, and their deployments; with `commits_to_keep`, the newest release of each of the newest commits stays too. |
 | [`teardown`](teardown/action.yml) | Removes a branch's pull zone, its releases and their deployments, such as after a pull request closes. |
 | [`rollback`](rollback/action.yml) | Moves a branch's pull zone back to an earlier release and records it as a deployment. |
 | [`clean-up-orphans`](clean-up-orphans/action.yml) | Deletes releases no deployment refers to, for a scheduled run. |
@@ -15,7 +15,7 @@ Use them as `voorhoede/astro-adapter-bunny/actions/<action>@<ref>`, where the re
 
 ## What a deploy makes
 
-A **release** is one build of one commit: a storage zone with the files, an Edge Script when the site has a server, and a pull zone of its own, all named `{release}-{site}-{owner}`, such as `3f9a1c2e-docs-voorhoede`. The release part is a hash of the workflow run, so a rebuild of the same commit, such as for changed content, is a release of its own and never changes one that is live. The name does not say which commit a release is; its deployment and its `.bunny/release.json` do. Its URL, `https://3f9a1c2e-docs-voorhoede.b-cdn.net/`, keeps answering with that build for as long as the release exists. GitHub's Deployments name the release in their description, and a rollback can go back to it by that name.
+A **release** is one build of one commit: a storage zone with the files, an Edge Script when the site has a server, and a pull zone of its own, all named `{release}-{site}-{owner}`, such as `3f9a1c2e-docs-voorhoede`. The release part is a hash of the workflow run, so a rebuild of the same commit, such as for changed content, is a release of its own and never changes one that is live. The name does not say which commit a release is; its deployment does. Its URL, `https://3f9a1c2e-docs-voorhoede.b-cdn.net/`, keeps answering with that build for as long as the release exists, with `X-Robots-Tag: noindex`, so search engines keep to the branch's URL and the site's own domain. GitHub's Deployments name the release in their description, and a rollback can go back to it by that name.
 
 Each branch has one more pull zone, `{branch}-{site}-{owner}`, which the deploy moves to the branch's newest release. Production is the branch pull zone of the repository's default branch. A pull zone name has 5 to 60 characters, so a branch too long to fit is cut and gets a short hash of its full name. A release needs room for its hash, so the site's name with its owner may have up to 51 characters.
 
@@ -74,6 +74,18 @@ BUNNYNET_API_KEY=... node actions/try/run.ts deploy --sha c50ccf3 --branch main 
 ```
 
 `--sha` and `--branch` set the run's commit and branch, `--pull-request` runs it as a pull request, and every `name=value` is an input. Inputs left out get their default from `action.yml`.
+
+### Rolling back without GitHub Actions
+
+With `--github`, the runner uses GitHub's own API instead of the stand-in, so a rollback works from a checkout while GitHub Actions is down. It needs the bunny.net key, and a GitHub token that can read and write the repository's deployments:
+
+```sh
+BUNNYNET_API_KEY=... GITHUB_TOKEN=$(gh auth token) node actions/try/run.ts rollback --github \
+  --repository owner/repo --branch main \
+  site=docs working_directory=sites/docs environment=Production release=3f9a1c2e
+```
+
+It records the rollback as a deployment, as the action does in a workflow.
 
 ## Developing
 

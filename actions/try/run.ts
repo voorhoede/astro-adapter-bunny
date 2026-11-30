@@ -1,17 +1,21 @@
 /**
  * Runs an action's committed bundle the way GitHub would, from this machine.
  * bunny.net is real; GitHub's API is the stand-in from github-api.ts, whose
- * deployments stay in .try/github.json between runs.
+ * deployments stay in .try/github.json between runs, unless --github says to
+ * use GitHub itself, such as for a rollback while GitHub Actions is down.
  *
  *   BUNNYNET_API_KEY=... node actions/try/run.ts deploy --sha <sha> --branch <branch> site=try working_directory=path/to/site
+ *   BUNNYNET_API_KEY=... GITHUB_TOKEN=... node actions/try/run.ts rollback --github --repository <owner/repo> --branch main environment=Production
  *
- * --sha and --branch set the commit and branch of the run, --run and
- * --attempt its run id and attempt (both 1), which name the release, --pull-request runs it as a
- * pull request instead of a push, and --default-branch names the repository's
- * default branch (main). Give the steps of one deploy the same --run. Every key=value is an input; inputs
- * left out get their default from action.yml.
+ * --sha and --branch set the commit and branch of the run (the commit
+ * defaults to the checkout's HEAD), --run and --attempt its run id and
+ * attempt (both 1), which name the release, --pull-request runs it as a pull
+ * request instead of a push, --default-branch names the repository's default
+ * branch (main), and --repository the repository. Give the steps of one deploy
+ * the same --run. Every key=value is an input; inputs left out get their
+ * default from action.yml.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,18 +32,24 @@ const { values, positionals } = parseArgs({
     repository: { type: "string", default: "voorhoede/astro-adapter-bunny" },
     run: { type: "string", default: "1" },
     attempt: { type: "string", default: "1" },
+    github: { type: "boolean", default: false },
   },
 });
 
 const [action, ...assignments] = positionals;
 const root = join(import.meta.dirname, "..", "..");
 const actionDir = join(root, "actions", action ?? "");
-if (!action || !values.sha || !/^[0-9a-f]{7,40}$/.test(values.sha)) {
-  console.error("Usage: node actions/try/run.ts <action> --sha <hex sha> [--branch <name>] [--pull-request] [input=value ...]");
+const givenSha = values.sha ?? execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (!action || !/^[0-9a-f]{7,40}$/.test(givenSha)) {
+  console.error("Usage: node actions/try/run.ts <action> [--sha <hex sha>] [--branch <name>] [--pull-request] [--github] [input=value ...]");
+  process.exit(1);
+}
+if (values.github && !process.env.GITHUB_TOKEN) {
+  console.error("--github needs a token in GITHUB_TOKEN that can read and write the repository's deployments, such as `gh auth token`.");
   process.exit(1);
 }
 
-const sha = values.sha.padEnd(40, "0");
+const sha = givenSha.padEnd(40, "0");
 const work = join(root, ".try");
 mkdirSync(work, { recursive: true });
 
@@ -64,6 +74,9 @@ const inputs = new Map(defaults);
 if (process.env.BUNNYNET_API_KEY) {
   inputs.set("bunny_api_key", process.env.BUNNYNET_API_KEY);
 }
+if (values.github && process.env.GITHUB_TOKEN) {
+  inputs.set("github_token", process.env.GITHUB_TOKEN);
+}
 for (const assignment of assignments) {
   const at = assignment.indexOf("=");
   inputs.set(assignment.slice(0, at), assignment.slice(at + 1).replaceAll("\\n", "\n"));
@@ -78,13 +91,13 @@ writeFileSync(eventPath, JSON.stringify(event));
 const outputPath = join(work, "output.txt");
 writeFileSync(outputPath, "");
 
-const api = await startGitHubApi({ stateFile: join(work, "github.json") });
+const api = values.github ? undefined : await startGitHubApi({ stateFile: join(work, "github.json") });
 
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
   GITHUB_ACTIONS: "true",
-  GITHUB_API_URL: api.url,
+  GITHUB_API_URL: api?.url ?? "https://api.github.com",
   GITHUB_REPOSITORY: values.repository,
   GITHUB_EVENT_NAME: values["pull-request"] ? "pull_request" : "push",
   GITHUB_EVENT_PATH: eventPath,
@@ -104,11 +117,13 @@ for (const [name, value] of inputs) {
 // Not spawnSync: that would block this process, which also answers the action's GitHub requests.
 const child = spawn("node", [join(actionDir, "dist", "index.js")], { env, stdio: "inherit" });
 const [code] = (await once(child, "exit")) as [number | null];
-await api.close();
+await api?.close();
 
 // Each output is written as name<<delimiter, the value, then the delimiter.
 for (const [, name, value] of readFileSync(outputPath, "utf8").matchAll(/^(\w+)<<(\S+)\n([\s\S]*?)\n\2$/gm).map((match) => [match[0], match[1], match[3]])) {
   console.log(`output ${name}: ${value}`);
 }
-console.log(`\ndeployments (.try/github.json): ${api.deployments().length}`);
+if (api) {
+  console.log(`\ndeployments (.try/github.json): ${api.deployments().length}`);
+}
 process.exit(code ?? 1);
