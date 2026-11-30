@@ -87,15 +87,6 @@ BUNNYNET_API_KEY=... GITHUB_TOKEN=$(gh auth token) node actions/try/run.ts rollb
 
 It records the rollback as a deployment, as the action does in a workflow.
 
-### Moving from another deploy
-
-Deployments an earlier pipeline recorded have no release in their payload. The actions leave them alone, so they stay active in their environments. Mark them inactive once, per environment:
-
-```sh
-gh api "repos/owner/repo/deployments?environment=Production&per_page=100" --jq '.[] | select((.payload | type) != "object" or .payload.release == null) | .id' \
-  | xargs -I{} gh api --method POST "repos/owner/repo/deployments/{}/statuses" -f state=inactive
-```
-
 ## Developing
 
 `shared/` holds what several actions use: bunny.net's API (`bunny/`), names and deployments from GitHub's context (`github/`), and making, switching and deleting releases (`releases/`). Each action is bundled on its own into `dist/index.js`, which GitHub runs as it is, so the bundles are committed:
