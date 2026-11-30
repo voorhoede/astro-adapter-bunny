@@ -182,9 +182,7 @@ With `security.csp`, the adapter writes no `<meta>` policy into prerendered page
 
 Only the policy is listed: other headers Astro saw while prerendering, such as an i18n fallback's `Location`, are not. On-demand pages send their own policy.
 
-A site with a script needs no rules for it: the adapter writes the file's blocks into the script, which sets them on every response that lacks the header, `/*` first, then other wildcard paths, shortest first, then exact paths, and leaves a header off a path with `! Name`. The script switches together with its storage zone, while edge rules belong to the pull zone and are set after the switch: measured on bunny.net on 2026-11-30, a page of the new release got the old release's header for 4.8 s in one switch of three with edge rules, and in none of five with the script setting it.
-
-For a static site, translate the file into edge rules with the action "Set response header", one group per header name. Every rule has the trigger "the response header is missing" (trigger "Response header", match none of `*`), which keeps a header a route sets itself:
+Translate the file into edge rules with the action "Set response header", one group per header name. Every rule has the trigger "the response header is missing" (trigger "Response header", match none of `*`), which keeps a header a route sets itself:
 
 - **The value of `/*`** goes on every URL. Its rule has no other trigger.
 - **Every other value** gets a rule per wildcard path and a rule per 5 exact paths, with a URL trigger for those paths. Use the same anchored pattern as for redirects. A value only some paths have stays on those paths, however many there are.
