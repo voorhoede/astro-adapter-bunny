@@ -35974,6 +35974,20 @@ const branchPullZoneName = (branch) => {
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
 	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
 };
+// shared/github/pull-zone-owner.ts
+/**
+* The other branch that holds the pull zone a branch maps to, if there is one.
+* A pull zone's name takes lowercase letters, digits and hyphens, so
+* `feat/a-b` and `feat/a_b`, or `Main` and `main`, map to the same pull zone:
+* a deploy of the second would replace the first's site, and its teardown
+* would delete it. bunny.net does not record which branch a pull zone is for;
+* the repository's deployments do, in every environment. The default branch
+* holds production's pull zone also before it has a deployment.
+*/
+const otherBranchOnPullZone = async (branch) => {
+	const name = branchPullZoneName(branch);
+	return [context.payload.repository?.default_branch, ...(await listDeployments()).map((deployment) => deployment.branch)].find((other) => other !== void 0 && other !== branch && branchPullZoneName(other) === name);
+};
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
 	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
@@ -36041,10 +36055,15 @@ try {
 	const environment = getInput("environment", { required: true });
 	const branch = branchName();
 	if (isProductionBranch(branch)) throw new Error(`${branch} is the production branch, which a teardown never removes.`);
-	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
-	if (pullZone) {
-		await deletePullZone({ id: pullZone.Id });
-		info(`Deleted pull zone ${pullZone.Name}`);
+	const name = branchPullZoneName(branch);
+	const holder = await otherBranchOnPullZone(branch);
+	if (holder) info(`Left pull zone ${name}: branch ${holder} holds it`);
+	else {
+		const pullZone = await getPullZone({ name });
+		if (pullZone) {
+			await deletePullZone({ id: pullZone.Id });
+			info(`Deleted pull zone ${pullZone.Name}`);
+		}
 	}
 	info(`Deleted ${(await deleteReleases({ releases: await deployedReleases({
 		environment,

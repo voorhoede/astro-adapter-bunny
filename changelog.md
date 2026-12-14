@@ -16,8 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A header set for some paths in `_headers` stays on those paths; only the value of `/*` goes on every URL. Before, the most common value went on every URL.
 - `.bunny/release.json` holds only the release's name, no commit or time.
 - A switch sends the pull zone's own call and every edge rule at the same time, instead of one after another.
+- `deploy` reads the repository's deployments, so it takes `github_token` and its workflow needs `deployments: read`. A workflow that records deployments already has `deployments: write`.
 
 ### Fixed
+- A branch whose name maps to the pull zone of another branch, such as `feat/a_b` next to `feat/a-b` or `Main` next to `main`, no longer replaces that branch's site and no longer deletes its pull zone on teardown. The deploy fails before it makes anything and names the branch that holds the pull zone.
 - Edge rules are numbered from 1. bunny.net refuses a second rule after one numbered 0 with "Order index must be unique", which failed every deploy with more than one rule.
 
 ## [0.2.0] - 2026-11-27

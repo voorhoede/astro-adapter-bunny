@@ -19,13 +19,15 @@ A **release** is one build of one commit: a storage zone with the files, an Edge
 
 Each branch has one more pull zone, `{branch}-{site}-{owner}`, which the deploy moves to the branch's newest release. Production is the branch pull zone of the repository's default branch. A pull zone name has 5 to 60 characters, so a branch too long to fit is cut and gets a short hash of its full name. A release needs room for its hash, so the site's name with its owner may have up to 51 characters.
 
+A pull zone's name takes lowercase letters, digits and hyphens, so two branches can map to the same one: `feat/a-b` and `feat/a_b`, or `Main` and `main`. The deploy of the second fails before it makes anything and names the branch that holds the pull zone; rename the branch to deploy it. Its teardown leaves the pull zone alone. The deploy sees this in the repository's deployments, which `create-deployment` records, and the default branch always holds production's.
+
 `site` defaults to the repository's name, and the owner is always added, so two repositories never share a name. A repository with several sites, or a second build of the same commits such as a preview, gives each its own `site`. GitHub shows every deployment of the default branch as production, so a preview's `create-deployment` and `rollback` also set `production: false`.
 
 A deploy makes the release, checks that the release's URL answers with it, then moves the branch's pull zone and checks that one too. When the branch does not answer with the new release, the deploy moves it back to the release it had and fails. Every deploy also applies the edge rules the build needs (headers from `_headers`, and for a site without a server its redirects, trailing slash and asset caching) and the settings from `bunny.config.ts`. [`docs/deploy.md`](../docs/deploy.md) describes each step.
 
 ## Workflow
 
-The deploy reads the build, so it runs after the build in the same job, in the folder with `dist` and `.bunny/build.json`. Every workflow that runs an action with `environment` or `github_token` needs `deployments: write`.
+The deploy reads the build, so it runs after the build in the same job, in the folder with `dist` and `.bunny/build.json`. Every workflow that runs an action with `environment` or `github_token` needs `deployments: write`; one that only runs `deploy` needs `deployments: read`.
 
 Complete workflows are in the recipes:
 

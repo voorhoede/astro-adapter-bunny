@@ -33355,6 +33355,11 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
 		step((generator = generator.apply(thisArg, _arguments || [])).next());
 	});
 };
+function getAuthString(token, options) {
+	if (!token && !options.auth) throw new Error("Parameter token or opts.auth is required");
+	else if (token && options.auth) throw new Error("Parameters token and opts.auth may not both be specified");
+	return typeof options.auth === "string" ? options.auth : `token ${token}`;
+}
 function getProxyAgent(destinationUrl) {
 	return new import_lib.HttpClient().getAgent(destinationUrl);
 }
@@ -33370,6 +33375,16 @@ function getProxyFetch(destinationUrl) {
 }
 function getApiBaseUrl() {
 	return process.env["GITHUB_API_URL"] || "https://api.github.com";
+}
+function getUserAgentWithOrchestrationId(baseUserAgent) {
+	var _a;
+	const orchId = (_a = process.env["ACTIONS_ORCHESTRATION_ID"]) === null || _a === void 0 ? void 0 : _a.trim();
+	if (orchId) {
+		const tag = `actions_orchestration_id/${orchId.replace(/[^a-z0-9_.-]/gi, "_")}`;
+		if (baseUserAgent === null || baseUserAgent === void 0 ? void 0 : baseUserAgent.includes(tag)) return baseUserAgent;
+		return `${baseUserAgent ? `${baseUserAgent} ` : ""}${tag}`;
+	}
+	return baseUserAgent;
 }
 // ../node_modules/universal-user-agent/index.js
 function getUserAgent() {
@@ -36091,9 +36106,32 @@ const defaults = {
 		fetch: getProxyFetch(baseUrl)
 	}
 };
-Octokit.plugin(restEndpointMethods, paginateRest).defaults(defaults);
+const GitHub = Octokit.plugin(restEndpointMethods, paginateRest).defaults(defaults);
+/**
+* Convience function to correctly format Octokit Options to pass into the constructor.
+*
+* @param     token    the repo PAT or GITHUB_TOKEN
+* @param     options  other options to set
+*/
+function getOctokitOptions(token, options) {
+	const opts = Object.assign({}, options || {});
+	const auth = getAuthString(token, opts);
+	if (auth) opts.auth = auth;
+	const userAgent = getUserAgentWithOrchestrationId(opts.userAgent);
+	if (userAgent) opts.userAgent = userAgent;
+	return opts;
+}
 // ../node_modules/@actions/github/lib/github.js
 const context = new Context();
+/**
+* Returns a hydrated octokit ready to use for GitHub Actions
+*
+* @param     token    the repo PAT or GITHUB_TOKEN
+* @param     options  other options to set
+*/
+function getOctokit(token, options, ...additionalPlugins) {
+	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
+}
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36139,6 +36177,39 @@ const pullZoneUrl = (name) => {
 	const url = new URL("https://b-cdn.net");
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
+};
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+/**
+* The repository's deployments, newest first, optionally of one environment.
+* Each records the commit as `sha`, and its branch and release in `payload`.
+*/
+const listDeployments = async ({ environment } = {}) => {
+	const client = octokit();
+	return (await client.paginate(client.rest.repos.listDeployments, {
+		...context.repo,
+		...environment && { environment },
+		per_page: 100
+	})).map((deployment) => ({
+		id: deployment.id,
+		sha: deployment.sha,
+		branch: deployment.payload.branch,
+		release: deployment.payload.release
+	}));
+};
+// shared/github/pull-zone-owner.ts
+/**
+* The other branch that holds the pull zone a branch maps to, if there is one.
+* A pull zone's name takes lowercase letters, digits and hyphens, so
+* `feat/a-b` and `feat/a_b`, or `Main` and `main`, map to the same pull zone:
+* a deploy of the second would replace the first's site, and its teardown
+* would delete it. bunny.net does not record which branch a pull zone is for;
+* the repository's deployments do, in every environment. The default branch
+* holds production's pull zone also before it has a deployment.
+*/
+const otherBranchOnPullZone = async (branch) => {
+	const name = branchPullZoneName(branch);
+	return [context.payload.repository?.default_branch, ...(await listDeployments()).map((deployment) => deployment.branch)].find((other) => other !== void 0 && other !== branch && branchPullZoneName(other) === name);
 };
 // shared/releases/release-file.ts
 /**
@@ -36548,6 +36619,9 @@ try {
 		manifest,
 		secrets
 	});
+	const branch = branchName();
+	const holder = await otherBranchOnPullZone(branch);
+	if (holder) throw new Error(`Branch ${branch} maps to the pull zone ${branchPullZoneName(branch)}, which branch ${holder} holds. Rename the branch to deploy it.`);
 	const config = await loadConfig();
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
@@ -36627,7 +36701,7 @@ try {
 	setOutput("release", name);
 	setOutput("release_url", releaseUrl.href);
 	const branchUrl = await switchPullZone({
-		name: branchPullZoneName(branchName()),
+		name: branchPullZoneName(branch),
 		release: name,
 		storageZoneId: storageZone.Id,
 		scriptId: script?.Id,

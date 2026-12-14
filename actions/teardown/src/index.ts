@@ -2,6 +2,7 @@ import { getInput, info, setFailed } from "@actions/core";
 import { deletePullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { deployedReleases, isProductionBranch } from "../../shared/github/deployments.ts";
 import { branchName, branchPullZoneName } from "../../shared/github/names.ts";
+import { otherBranchOnPullZone } from "../../shared/github/pull-zone-owner.ts";
 import { deleteReleases } from "../../shared/releases/delete-releases.ts";
 
 try {
@@ -12,10 +13,17 @@ try {
   }
 
   // The branch's pull zone first, so nothing serves its releases any more.
-  const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
-  if (pullZone) {
-    await deletePullZone({ id: pullZone.Id });
-    info(`Deleted pull zone ${pullZone.Name}`);
+  const name = branchPullZoneName(branch);
+  const holder = await otherBranchOnPullZone(branch);
+  if (holder) {
+    // The deploy of this branch was refused, so the pull zone is not its own.
+    info(`Left pull zone ${name}: branch ${holder} holds it`);
+  } else {
+    const pullZone = await getPullZone({ name });
+    if (pullZone) {
+      await deletePullZone({ id: pullZone.Id });
+      info(`Deleted pull zone ${pullZone.Name}`);
+    }
   }
 
   // A teardown is a clean-up that keeps nothing.

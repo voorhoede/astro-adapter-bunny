@@ -18,6 +18,9 @@ inputs:
   variables:
     description: Script variables, one NAME=value per line
     default: ""
+  github_token:
+    description: Reads the repository's deployments, to see whether another branch holds this branch's pull zone
+    default: ${{ github.token }}
 
 outputs:
   release:

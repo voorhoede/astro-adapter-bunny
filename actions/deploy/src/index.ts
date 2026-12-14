@@ -5,6 +5,7 @@ import { configurePullZone, createPullZone, getPullZone } from "../../shared/bun
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { branchName, branchPullZoneName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
+import { otherBranchOnPullZone } from "../../shared/github/pull-zone-owner.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
 import { releaseRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
@@ -28,6 +29,15 @@ try {
     setSecret(value);
   }
   checkSecrets({ manifest, secrets });
+
+  // Before anything is made: this branch's pull zone may be another branch's.
+  const branch = branchName();
+  const holder = await otherBranchOnPullZone(branch);
+  if (holder) {
+    throw new Error(
+      `Branch ${branch} maps to the pull zone ${branchPullZoneName(branch)}, which branch ${holder} holds. Rename the branch to deploy it.`,
+    );
+  }
 
   const config = await loadConfig();
   const name = releaseName();
@@ -114,7 +124,7 @@ try {
 
   // 4. Then the branch's pull zone moves to it, and goes back when it does not answer with it.
   const branchUrl = await switchPullZone({
-    name: branchPullZoneName(branchName()),
+    name: branchPullZoneName(branch),
     release: name,
     storageZoneId: storageZone.Id,
     scriptId: script?.Id,
