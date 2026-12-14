@@ -35957,16 +35957,25 @@ const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(n
 const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
 /**
 * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit is cut, with a short hash of its full name, so two
-* long branches that start alike still get different names.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
 */
 const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
 	const site = siteName();
-	const slug = sanitizeName(branch);
-	const room = MAX_NAME - site.length - 1;
-	if (slug.length <= room) return `${slug}-${site}`;
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
 };
 // shared/github/refs.ts
 /**
@@ -36034,7 +36043,7 @@ try {
 	const production = context.payload.repository?.default_branch;
 	if (!production || !refs.has(production)) throw new Error("GitHub's list of branches does not have the default branch, so nothing was deleted.");
 	const releases = zones.filter((zone) => isReleaseName(zone.Name));
-	const held = new Set([...refs].map(branchPullZoneName));
+	const held = new Set([...refs].flatMap((ref) => [branchPullZoneName(ref), uniqueBranchPullZoneName(ref)]));
 	const releaseIds = new Set(releases.map((zone) => zone.Id));
 	for (const pullZone of pullZones) {
 		if (!isSiteResource(pullZone.Name) || isReleaseName(pullZone.Name) || held.has(pullZone.Name)) continue;

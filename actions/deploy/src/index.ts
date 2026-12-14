@@ -4,8 +4,8 @@ import { join, posix } from "node:path";
 import { configurePullZone, createPullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
-import { branchName, branchPullZoneName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
-import { otherBranchOnPullZone } from "../../shared/releases/pull-zone-holder.ts";
+import { branchName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
+import { claimBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
 import { releaseRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
@@ -29,15 +29,6 @@ try {
     setSecret(value);
   }
   checkSecrets({ manifest, secrets });
-
-  // Before anything is made: this branch's pull zone may be another branch's.
-  const branch = branchName();
-  const holder = await otherBranchOnPullZone(branch);
-  if (holder) {
-    throw new Error(
-      `Branch ${branch} maps to the pull zone ${branchPullZoneName(branch)}, which branch ${holder} holds. Rename the branch to deploy it.`,
-    );
-  }
 
   const config = await loadConfig();
   const name = releaseName();
@@ -122,9 +113,9 @@ try {
   setOutput("release", name);
   setOutput("release_url", releaseUrl.href);
 
-  // 4. Then the branch's pull zone moves to it, and goes back when it does not answer with it.
+  // 4. Then the branch's pull zone moves to it, made on the branch's first deploy, and goes back when it does not answer with it.
   const branchUrl = await switchPullZone({
-    name: branchPullZoneName(branch),
+    pullZone: await claimBranchPullZone({ branch: branchName(), storageZoneId: storageZone.Id }),
     release: name,
     storageZoneId: storageZone.Id,
     scriptId: script?.Id,

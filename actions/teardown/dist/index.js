@@ -35984,16 +35984,25 @@ const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(n
 const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
 /**
 * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit is cut, with a short hash of its full name, so two
-* long branches that start alike still get different names.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
 */
 const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
 	const site = siteName();
-	const slug = sanitizeName(branch);
-	const room = MAX_NAME - site.length - 1;
-	if (slug.length <= room) return `${slug}-${site}`;
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
 };
 // shared/bunny/storage-zone.ts
 const getStorageZone = async ({ name }) => {
@@ -36002,23 +36011,45 @@ const getStorageZone = async ({ name }) => {
 const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
 const listStorageZones = ({ search }) => requestList("storagezone", { search });
 const deleteStorageZone = ({ id }) => request$1("DELETE", posix.join("storagezone", String(id)));
-// shared/releases/pull-zone-holder.ts
+// shared/releases/branch-pull-zone.ts
 /**
-* The other branch that holds the pull zone a branch maps to, if there is one.
-* A pull zone's name takes lowercase letters, digits and hyphens, so
-* `feat/a-b` and `feat/a_b`, or `Main` and `main`, map to the same pull zone:
-* a deploy of the second would replace the first's site, and its teardown
-* would delete it.
+* A branch's pull zone. Its name comes from the branch's, but two branches
+* can come to the same name, since a pull zone's takes only lowercase letters,
+* digits and hyphens: `feat/a-b` and `feat/a_b`, or `Main` and `main`. The
+* branch that has the name keeps it, and the other gets a name with a hash of
+* its own, so neither replaces the other's site or deletes its pull zone.
 *
-* bunny.net does not record which branch a pull zone is for, so the holder is
-* the branch of the deployment that names the release the pull zone serves
-* now. Only one branch can be that, so two branches never hold each other
-* off, and a branch that is gone holds nothing once its pull zone is. The
-* default branch holds production's pull zone also before it has a deployment.
-* A release without a deployment, such as of a deploy that stopped before
-* recording one, is nobody's.
+* A branch that once got the name with the hash keeps that one, also after the
+* other branch is gone, so its URL never moves: that pull zone is looked for
+* first.
 */
-const otherBranchOnPullZone = async (branch) => {
+const findBranchPullZone = async (branch) => (await ownPullZone(branch)).pullZone;
+const ownPullZone = async (branch) => {
+	const unique = await getPullZone({ name: uniqueBranchPullZoneName(branch) });
+	if (unique) return {
+		pullZone: unique,
+		nameIsFree: false
+	};
+	if (await otherBranchOnName(branch)) return {
+		pullZone: void 0,
+		nameIsFree: false
+	};
+	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
+	return {
+		pullZone,
+		nameIsFree: !pullZone
+	};
+};
+/**
+* The other branch that holds the pull zone with this branch's name, if there
+* is one. bunny.net does not record which branch a pull zone is for, so the
+* holder is the branch of the deployment that names the release the pull zone
+* serves now. Only one branch can be that, and a branch that is gone holds
+* nothing once its pull zone is. The default branch holds production's pull
+* zone also before it has a deployment. A release without a deployment, such
+* as of a deploy that stopped before recording one, is nobody's.
+*/
+const otherBranchOnName = async (branch) => {
 	const name = branchPullZoneName(branch);
 	const production = context.payload.repository?.default_branch;
 	if (production && production !== branch && branchPullZoneName(production) === name) return production;
@@ -36101,15 +36132,10 @@ try {
 	const environment = getInput("environment", { required: true });
 	const branch = branchName();
 	if (isProductionBranch(branch)) throw new Error(`${branch} is the production branch, which a teardown never removes.`);
-	const name = branchPullZoneName(branch);
-	const holder = await otherBranchOnPullZone(branch);
-	if (holder) info(`Left pull zone ${name}: branch ${holder} holds it`);
-	else {
-		const pullZone = await getPullZone({ name });
-		if (pullZone) {
-			await deletePullZone({ id: pullZone.Id });
-			info(`Deleted pull zone ${pullZone.Name}`);
-		}
+	const pullZone = await findBranchPullZone(branch);
+	if (pullZone) {
+		await deletePullZone({ id: pullZone.Id });
+		info(`Deleted pull zone ${pullZone.Name}`);
 	}
 	info(`Deleted ${(await deleteReleases({ releases: await deployedReleases({
 		environment,

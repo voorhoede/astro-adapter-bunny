@@ -1,42 +1,37 @@
 import { info, warning } from "@actions/core";
 import { readEdgeRules } from "../bunny/edge-rules.ts";
-import { configurePullZone, createPullZone, getPullZone, purgePullZone } from "../bunny/pull-zone.ts";
+import { configurePullZone, purgePullZone } from "../bunny/pull-zone.ts";
 import type { EdgeRule } from "../bunny/types/edgerule.ts";
-import type { PullZoneUpdate } from "../bunny/types/pullzone.ts";
+import type { PullZoneResponse, PullZoneUpdate } from "../bunny/types/pullzone.ts";
 import { pullZoneUrl } from "../github/names.ts";
 import { waitForRelease } from "./wait-for-release.ts";
 
 /**
- * Points a branch pull zone at a release, making it on the branch's first
- * deploy, then purges it and waits until it answers with the release. When a
+ * Points a branch pull zone at a release, then purges it and waits until it answers with the release. When a
  * call of the switch fails or the pull zone does not answer with the release,
  * it points the pull zone back at the release and rules it served before and
  * fails, so a branch never stays on a release that was not confirmed.
  */
 export const switchPullZone = async ({
-  name,
+  pullZone,
   release,
   storageZoneId,
   scriptId,
   rules,
   settings,
 }: {
-  name: string;
+  pullZone: PullZoneResponse;
   release: string;
   storageZoneId: number;
   scriptId?: number;
   rules: EdgeRule[];
   settings: PullZoneUpdate;
 }) => {
-  let pullZone = await getPullZone({ name });
-  const created = !pullZone;
-  if (!pullZone) {
-    pullZone = await createPullZone({ name, storageZoneId });
-  }
+  const name = pullZone.Name;
 
-  // What the pull zone serves now, to go back to.
+  // What the pull zone serves now, to go back to. One made for this release serves it already.
   let previous: { storageZoneId: number; scriptId?: number; rules: EdgeRule[] } | undefined;
-  if (!created && pullZone.StorageZoneId !== storageZoneId) {
+  if (pullZone.StorageZoneId !== storageZoneId) {
     previous = {
       storageZoneId: pullZone.StorageZoneId,
       scriptId: pullZone.MiddlewareScriptId ?? undefined,

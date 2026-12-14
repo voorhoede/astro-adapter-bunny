@@ -1,8 +1,8 @@
 import { getInput, info, setFailed } from "@actions/core";
-import { deletePullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
+import { deletePullZone } from "../../shared/bunny/pull-zone.ts";
 import { deployedReleases, isProductionBranch } from "../../shared/github/deployments.ts";
-import { branchName, branchPullZoneName } from "../../shared/github/names.ts";
-import { otherBranchOnPullZone } from "../../shared/releases/pull-zone-holder.ts";
+import { branchName } from "../../shared/github/names.ts";
+import { findBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
 import { deleteReleases } from "../../shared/releases/delete-releases.ts";
 
 try {
@@ -12,18 +12,11 @@ try {
     throw new Error(`${branch} is the production branch, which a teardown never removes.`);
   }
 
-  // The branch's pull zone first, so nothing serves its releases any more.
-  const name = branchPullZoneName(branch);
-  const holder = await otherBranchOnPullZone(branch);
-  if (holder) {
-    // The deploy of this branch was refused, so the pull zone is not its own.
-    info(`Left pull zone ${name}: branch ${holder} holds it`);
-  } else {
-    const pullZone = await getPullZone({ name });
-    if (pullZone) {
-      await deletePullZone({ id: pullZone.Id });
-      info(`Deleted pull zone ${pullZone.Name}`);
-    }
+  // The branch's pull zone first, so nothing serves its releases any more. Not one another branch holds.
+  const pullZone = await findBranchPullZone(branch);
+  if (pullZone) {
+    await deletePullZone({ id: pullZone.Id });
+    info(`Deleted pull zone ${pullZone.Name}`);
   }
 
   // A teardown is a clean-up that keeps nothing.

@@ -3,7 +3,7 @@ import { context } from "@actions/github";
 import { deletePullZone, listPullZones } from "../../shared/bunny/pull-zone.ts";
 import { listStorageZones } from "../../shared/bunny/storage-zone.ts";
 import { listDeployments } from "../../shared/github/deployments.ts";
-import { branchPullZoneName, isReleaseName, isSiteResource, siteName } from "../../shared/github/names.ts";
+import { branchPullZoneName, isReleaseName, isSiteResource, siteName, uniqueBranchPullZoneName } from "../../shared/github/names.ts";
 import { listRefNames } from "../../shared/github/refs.ts";
 import { deleteRelease } from "../../shared/releases/delete-release.ts";
 
@@ -31,7 +31,8 @@ try {
   const releases = zones.filter((zone) => isReleaseName(zone.Name));
 
   // 1. The pull zone of a branch that is gone, such as when its pull request's teardown never ran or failed.
-  const held = new Set([...refs].map(branchPullZoneName));
+  // A branch's pull zone has its name, or the one with the hash when another branch had the name.
+  const held = new Set([...refs].flatMap((ref) => [branchPullZoneName(ref), uniqueBranchPullZoneName(ref)]));
   const releaseIds = new Set(releases.map((zone) => zone.Id));
   for (const pullZone of pullZones) {
     if (!isSiteResource(pullZone.Name) || isReleaseName(pullZone.Name) || held.has(pullZone.Name)) {

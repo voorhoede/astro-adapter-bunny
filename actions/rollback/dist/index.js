@@ -16764,12 +16764,8 @@ const readEdgeRules = async ({ pullZoneId }) => {
 const getPullZone = async ({ name }) => {
 	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
 };
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
 const listPullZones = ({ search }) => requestList("pullzone", { search });
-const createPullZone = ({ name, storageZoneId }) => request$1("POST", "pullzone", { body: {
-	Name: name,
-	OriginType: 2,
-	StorageZoneId: storageZoneId
-} });
 const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", String(id), "purgeCache"));
 /**
 * Points a pull zone at a release, with the settings of docs/deploy.md and
@@ -16836,6 +16832,7 @@ const updateScriptValues = async ({ id, variables, secrets }) => {
 const getStorageZone = async ({ name }) => {
 	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
 };
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
 const listStorageZones = ({ search }) => requestList("storagezone", { search });
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
@@ -36152,6 +36149,26 @@ const toDeployment = (deployment) => ({
 	release: deployment.payload.release
 });
 /**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
+};
+/**
 * A branch's releases in an environment, newest first, each with its commit
 * and the deployments that refer to it. A release deployed twice, such as
 * after a rollback to it, counts once.
@@ -36246,22 +36263,91 @@ const siteName = () => {
 const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
 /**
 * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit is cut, with a short hash of its full name, so two
-* long branches that start alike still get different names.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
 */
 const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
 	const site = siteName();
-	const slug = sanitizeName(branch);
-	const room = MAX_NAME - site.length - 1;
-	if (slug.length <= room) return `${slug}-${site}`;
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
 };
 /** The address bunny.net gives a pull zone. */
 const pullZoneUrl = (name) => {
 	const url = new URL("https://b-cdn.net");
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
+};
+// shared/releases/branch-pull-zone.ts
+/**
+* A branch's pull zone. Its name comes from the branch's, but two branches
+* can come to the same name, since a pull zone's takes only lowercase letters,
+* digits and hyphens: `feat/a-b` and `feat/a_b`, or `Main` and `main`. The
+* branch that has the name keeps it, and the other gets a name with a hash of
+* its own, so neither replaces the other's site or deletes its pull zone.
+*
+* A branch that once got the name with the hash keeps that one, also after the
+* other branch is gone, so its URL never moves: that pull zone is looked for
+* first.
+*/
+const findBranchPullZone = async (branch) => (await ownPullZone(branch)).pullZone;
+const ownPullZone = async (branch) => {
+	const unique = await getPullZone({ name: uniqueBranchPullZoneName(branch) });
+	if (unique) return {
+		pullZone: unique,
+		nameIsFree: false
+	};
+	if (await otherBranchOnName(branch)) return {
+		pullZone: void 0,
+		nameIsFree: false
+	};
+	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
+	return {
+		pullZone,
+		nameIsFree: !pullZone
+	};
+};
+/**
+* The other branch that holds the pull zone with this branch's name, if there
+* is one. bunny.net does not record which branch a pull zone is for, so the
+* holder is the branch of the deployment that names the release the pull zone
+* serves now. Only one branch can be that, and a branch that is gone holds
+* nothing once its pull zone is. The default branch holds production's pull
+* zone also before it has a deployment. A release without a deployment, such
+* as of a deploy that stopped before recording one, is nobody's.
+*/
+const otherBranchOnName = async (branch) => {
+	const name = branchPullZoneName(branch);
+	const production = context.payload.repository?.default_branch;
+	if (production && production !== branch && branchPullZoneName(production) === name) return production;
+	const release = await servedRelease({ name });
+	if (!release) return;
+	const deployment = await findDeployment((other) => other.release === release);
+	if (!deployment?.branch || deployment.branch === branch) return;
+	return deployment.branch;
+};
+/** The release a pull zone serves, which is its storage zone's name; undefined without a pull zone or its storage zone. */
+const servedRelease = async ({ name }) => {
+	const listed = await getPullZone({ name });
+	if (!listed) return;
+	const pullZone = await getPullZoneById({ id: listed.Id });
+	try {
+		return (await getStorageZoneById({ id: pullZone.StorageZoneId })).Name;
+	} catch (error) {
+		if (error instanceof BunnyError && error.status === 404) return;
+		throw error;
+	}
 };
 // shared/releases/release-rules.ts
 const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
@@ -36315,21 +36401,15 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, making it on the branch's first
-* deploy, then purges it and waits until it answers with the release. When a
+* Points a branch pull zone at a release, then purges it and waits until it answers with the release. When a
 * call of the switch fails or the pull zone does not answer with the release,
 * it points the pull zone back at the release and rules it served before and
 * fails, so a branch never stays on a release that was not confirmed.
 */
-const switchPullZone = async ({ name, release, storageZoneId, scriptId, rules, settings }) => {
-	let pullZone = await getPullZone({ name });
-	const created = !pullZone;
-	if (!pullZone) pullZone = await createPullZone({
-		name,
-		storageZoneId
-	});
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings }) => {
+	const name = pullZone.Name;
 	let previous;
-	if (!created && pullZone.StorageZoneId !== storageZoneId) previous = {
+	if (pullZone.StorageZoneId !== storageZoneId) previous = {
 		storageZoneId: pullZone.StorageZoneId,
 		scriptId: pullZone.MiddlewareScriptId ?? void 0,
 		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
@@ -36441,8 +36521,10 @@ try {
 			info(`Set ${Object.keys(secrets).length} secrets and ${Object.keys(variables).length} variables on ${name}`);
 		} else warning(`Release ${name} has no script, so its secrets and variables are not set.`);
 	}
+	const pullZone = await findBranchPullZone(branch);
+	if (!pullZone) throw new Error(`${branch} has no pull zone to move back.`);
 	const url = await switchPullZone({
-		name: branchPullZoneName(branch),
+		pullZone,
 		release: name,
 		storageZoneId: storageZone.Id,
 		scriptId: script?.Id,

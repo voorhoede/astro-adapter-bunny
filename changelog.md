@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `deploy` reads the repository's deployments, so it takes `github_token` and its workflow needs `deployments: read`. A workflow that records deployments already has `deployments: write`.
 
 ### Fixed
-- A branch whose name maps to the pull zone of another branch, such as `feat/a_b` next to `feat/a-b` or `Main` next to `main`, no longer replaces that branch's site and no longer deletes its pull zone on teardown. The deploy fails before it makes anything and names the branch that holds the pull zone.
+- A branch whose name comes to the pull zone of another branch, such as `feat/a_b` next to `feat/a-b` or `Main` next to `main`, no longer replaces that branch's site and no longer deletes its pull zone on teardown. It gets a pull zone with a short hash of its own name, and keeps it.
 - Edge rules are numbered from 1, after the highest index on the pull zone. bunny.net refuses a new rule whose index another rule has, and takes 0 as no index, which failed every deploy with more than one rule with "Order index must be unique".
 - Rules a release no longer has are deleted one at a time after the switch. Deleted next to the other requests, they came back or took new rules with them.
 - A switch of which a call fails, such as one edge rule, goes back to the release and rules the pull zone served before. Only a pull zone that did not answer with the new release did.
