@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 - `! Name` under a path in `_headers` leaves that header off the path.
 - A release's own URL answers with `X-Robots-Tag: noindex`; the branch's URL does not.
@@ -14,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The runner in `actions/try` runs an action against GitHub itself with `--github`, such as a rollback while GitHub Actions is down.
 
 ### Changed
-- A header set for some paths in `_headers` stays on those paths; only the value of `/*` goes on every URL. Before, the most common value went on every URL.
+- **Breaking:** a header set for some paths in `_headers` stays on those paths; only the value of `/*` goes on every URL. Before, the most common value went on every URL.
 - `.bunny/release.json` holds only the release's name, no commit or time.
 - A switch sends the pull zone's own call and every edge rule at the same time, instead of one after another.
 - **Breaking:** `deploy` reads the repository's deployments, so it takes `github_token` and its workflow needs `deployments: read`. A workflow that records deployments already has `deployments: write`.
@@ -52,6 +54,7 @@ The first release on npm.
 ### Changed
 - The package ships JavaScript built into `dist/`, with type declarations, instead of its TypeScript sources. Installing it needs no registry besides npmjs.org.
 
-[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/voorhoede/astro-adapter-bunny/releases/tag/v0.1.0
