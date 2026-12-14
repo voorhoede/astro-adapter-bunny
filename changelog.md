@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `! Name` under a path in `_headers` leaves that header off the path.
 - A release's own URL answers with `X-Robots-Tag: noindex`; the branch's URL does not.
 - `clean-up` takes `commits_to_keep`: the newest release of each of the newest commits stays too, so rebuilds for content do not push out the code before them.
+- `clean-up-orphans` also deletes the pull zone and the releases of a branch that is gone, such as when its pull request's teardown never ran or failed. It needs `contents: read` to list the branches and tags.
 - The runner in `actions/try` runs an action against GitHub itself with `--github`, such as a rollback while GitHub Actions is down.
 
 ### Changed

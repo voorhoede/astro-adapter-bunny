@@ -19,9 +19,10 @@ type Deployment = {
 /**
  * The part of GitHub's REST API the actions use, kept in a JSON file so one
  * run sees the deployments of the runs before it. It refuses what GitHub
- * refuses: deleting a deployment that is not inactive.
+ * refuses: deleting a deployment that is not inactive. Its branches are the
+ * ones the run names.
  */
-export const startGitHubApi = async ({ stateFile }: { stateFile: string }) => {
+export const startGitHubApi = async ({ stateFile, branches }: { stateFile: string; branches: string[] }) => {
   const load = (): Deployment[] => (existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : []);
   const save = (deployments: Deployment[]) => writeFileSync(stateFile, `${JSON.stringify(deployments, null, 2)}\n`);
 
@@ -88,6 +89,12 @@ export const startGitHubApi = async ({ stateFile }: { stateFile: string }) => {
       }
       save(deployments.filter((other) => other !== deployment));
       return send(204);
+    }
+
+    // The branches the run was started with; the stand-in repository has no tags.
+    if (resource === "git" && id === "matching-refs" && request.method === "GET") {
+      const refs = sub === "heads" ? branches.map((branch) => ({ ref: `refs/heads/${branch}` })) : [];
+      return send(200, Number(url.searchParams.get("page") ?? 1) === 1 ? refs : []);
     }
 
     // A commit by its full or short sha, from the deployments this API knows.

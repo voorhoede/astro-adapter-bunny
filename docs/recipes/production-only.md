@@ -109,7 +109,7 @@ A rollback can only go back to a release the clean-up kept, so `releases_to_keep
 
 ## Orphans
 
-A deploy that fails or is cancelled after it made its release, but before it recorded the deployment, leaves a release no clean-up knows about. A scheduled run removes those:
+A deploy that fails or is cancelled after it made its release, but before it recorded the deployment, leaves a release no clean-up knows about. And a branch that is deleted without a teardown, or whose teardown failed, leaves its pull zone and its releases. A scheduled run removes both:
 
 ```yaml
 name: Clean up orphans
@@ -131,4 +131,4 @@ jobs:
           bunny_api_key: ${{ secrets.BUNNY_API_KEY }}
 ```
 
-Run it once with `dry_run: true` to see what it would delete.
+Run it once with `dry_run: true` to see what it would delete. It reads the repository's branches and tags to tell which are gone, and deletes nothing when that list lacks the default branch. A pull zone counts as a branch's only when it serves a release of the same `site`, so a site whose name ends in another site's is left alone. The deployments of a branch that is gone stay in GitHub; they no longer keep a release.

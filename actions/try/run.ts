@@ -11,7 +11,8 @@
  * defaults to the checkout's HEAD), --run and --attempt its run id and
  * attempt (both 1), which name the release, --pull-request runs it as a pull
  * request instead of a push, --default-branch names the repository's default
- * branch (main), and --repository the repository. Give the steps of one deploy
+ * branch (main), --repository the repository, and --branches the branches the
+ * stand-in repository has (the default branch and the run's own). Give the steps of one deploy
  * the same --run. Every key=value is an input; inputs left out get their
  * default from action.yml.
  */
@@ -33,6 +34,7 @@ const { values, positionals } = parseArgs({
     run: { type: "string", default: "1" },
     attempt: { type: "string", default: "1" },
     github: { type: "boolean", default: false },
+    branches: { type: "string" },
   },
 });
 
@@ -91,7 +93,9 @@ writeFileSync(eventPath, JSON.stringify(event));
 const outputPath = join(work, "output.txt");
 writeFileSync(outputPath, "");
 
-const api = values.github ? undefined : await startGitHubApi({ stateFile: join(work, "github.json") });
+// The stand-in repository's branches: the default branch and the run's own, unless --branches lists them.
+const branches = values.branches?.split(",") ?? [...new Set([values["default-branch"], values.branch])];
+const api = values.github ? undefined : await startGitHubApi({ stateFile: join(work, "github.json"), branches });
 
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH,
