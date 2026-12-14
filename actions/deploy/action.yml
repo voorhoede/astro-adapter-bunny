@@ -1,6 +1,6 @@
 name: Deploy to bunny.net
 author: Voorhoede
-description: Makes a release of an astro-adapter-bunny build, checks it on the commit's URL, then moves the branch's pull zone to it
+description: Makes a release of an astro-adapter-bunny build, checks it on the release's own URL, then moves the branch's pull zone to it
 
 inputs:
   bunny_api_key:
