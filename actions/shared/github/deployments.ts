@@ -17,14 +17,38 @@ export const listDeployments = async ({ environment }: { environment?: string } 
     per_page: 100,
   });
 
-  return deployments.map(
-    (deployment): Deployment => ({
-      id: deployment.id,
-      sha: deployment.sha,
-      branch: (deployment.payload as { branch?: string }).branch,
-      release: (deployment.payload as { release?: string }).release,
-    }),
-  );
+  return deployments.map(toDeployment);
+};
+
+const toDeployment = (deployment: { id: number; sha: string; payload: unknown }): Deployment => ({
+  id: deployment.id,
+  sha: deployment.sha,
+  branch: (deployment.payload as { branch?: string }).branch,
+  release: (deployment.payload as { release?: string }).release,
+});
+
+/**
+ * The newest deployment of the repository that matches, in any environment.
+ * Stops reading at the first match, so a recent one costs one request.
+ */
+export const findDeployment = async (matches: (deployment: Deployment) => boolean) => {
+  const client = octokit();
+  const pages = client.paginate.iterator(client.rest.repos.listDeployments, { ...context.repo, per_page: 100 });
+
+  try {
+    for await (const { data } of pages) {
+      const found = data.map(toDeployment).find(matches);
+      if (found) {
+        return found;
+      }
+    }
+  } catch (error) {
+    if ((error as { status?: number }).status === 403) {
+      throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+    }
+    throw error;
+  }
+  return undefined;
 };
 
 /**

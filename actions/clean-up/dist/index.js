@@ -35822,13 +35822,14 @@ const listDeployments = async ({ environment } = {}) => {
 		...context.repo,
 		...environment && { environment },
 		per_page: 100
-	})).map((deployment) => ({
-		id: deployment.id,
-		sha: deployment.sha,
-		branch: deployment.payload.branch,
-		release: deployment.payload.release
-	}));
+	})).map(toDeployment);
 };
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
 /**
 * A branch's releases in an environment, newest first, each with its commit
 * and the deployments that refer to it. A release deployed twice, such as
@@ -36020,15 +36021,29 @@ const deleteReleases = async ({ releases }) => {
 	return deleted;
 };
 // clean-up/src/index.ts
+const wholeNumber = (input) => {
+	const value = Number(getInput(input));
+	if (!Number.isInteger(value) || value < 0) throw new Error(`${input} has to be a whole number of 0 or more, got "${getInput(input)}".`);
+	return value;
+};
 try {
 	const environment = getInput("environment", { required: true });
-	const releasesToKeep = Number(getInput("releases_to_keep"));
-	if (!Number.isInteger(releasesToKeep) || releasesToKeep < 0) throw new Error(`releases_to_keep has to be a whole number of 0 or more, got "${getInput("releases_to_keep")}".`);
+	const releasesToKeep = wholeNumber("releases_to_keep");
+	const commitsToKeep = wholeNumber("commits_to_keep");
 	const releases = await deployedReleases({
 		environment,
 		branch: branchName()
 	});
-	const older = releases.slice(releasesToKeep);
+	const kept = new Set(releases.slice(0, releasesToKeep));
+	const commits = /* @__PURE__ */ new Set();
+	for (const release of releases) {
+		if (commits.size >= commitsToKeep) break;
+		if (!commits.has(release.sha)) {
+			commits.add(release.sha);
+			kept.add(release);
+		}
+	}
+	const older = releases.filter((release) => !kept.has(release));
 	const deleted = await deleteReleases({ releases: older });
 	info(`Kept ${releases.length - older.length} releases, deleted ${deleted.length}`);
 } catch (error) {

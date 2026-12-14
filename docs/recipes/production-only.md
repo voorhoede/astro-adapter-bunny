@@ -54,6 +54,8 @@ jobs:
           bunny_api_key: ${{ secrets.BUNNY_API_KEY }}
           environment: Production
           releases_to_keep: 5
+          # Rebuilds of one commit, such as for content, never push out the newest release of the 3 commits before.
+          commits_to_keep: 3
 ```
 
 The site answers at `https://main-{repository}-{owner}.b-cdn.net/`, and each release keeps its own URL, `https://{release}-{repository}-{owner}.b-cdn.net/`, until the clean-up deletes it. Every run is a release of its own, also a rerun of the same commit, such as for changed content, so a rollback can go back to the content before it. A custom domain goes on the `main` pull zone in bunny.net's dashboard; the deploy leaves hostnames alone.
@@ -107,7 +109,7 @@ A rollback can only go back to a release the clean-up kept, so `releases_to_keep
 
 ## Orphans
 
-A deploy that fails or is cancelled after it made its release, but before it recorded the deployment, leaves a release no clean-up knows about. A scheduled run removes those:
+A deploy that fails or is cancelled after it made its release, but before it recorded the deployment, leaves a release no clean-up knows about. And a branch that is deleted without a teardown, or whose teardown failed, leaves its pull zone and its releases. A scheduled run removes both:
 
 ```yaml
 name: Clean up orphans
@@ -129,4 +131,4 @@ jobs:
           bunny_api_key: ${{ secrets.BUNNY_API_KEY }}
 ```
 
-Run it once with `dry_run: true` to see what it would delete.
+Run it once with `dry_run: true` to see what it would delete. It reads the repository's branches and tags to tell which are gone, and deletes nothing when that list lacks the default branch. A pull zone counts as a branch's only when it serves a release of the same `site`, so a site whose name ends in another site's is left alone. The deployments of a branch that is gone stay in GitHub; they no longer keep a release.

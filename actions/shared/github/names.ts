@@ -56,19 +56,28 @@ export const isSiteResource = (name: string) => name.endsWith(`-${siteName()}`);
 
 /**
  * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
- * A branch too long to fit is cut, with a short hash of its full name, so two
- * long branches that start alike still get different names.
+ * A branch too long to fit gets the name with the hash. Two branches can come
+ * to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
  */
 export const branchPullZoneName = (branch: string) => {
-  const site = siteName();
-  const slug = sanitizeName(branch);
-  const room = MAX_NAME - site.length - 1;
-  if (slug.length <= room) {
-    return `${slug}-${site}`;
+  const name = `${sanitizeName(branch)}-${siteName()}`;
+  if (name.length <= MAX_NAME) {
+    return name;
   }
+  return uniqueBranchPullZoneName(branch);
+};
 
+/**
+ * A branch's pull zone name with a short hash of its full name, cut to fit,
+ * such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+ * to it: not one that starts alike and is too long, and not one whose name
+ * only differs in case or punctuation.
+ */
+export const uniqueBranchPullZoneName = (branch: string) => {
+  const site = siteName();
   const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-  const cut = slug.slice(0, room - hash.length - 1).replace(/-+$/, "");
+  const room = MAX_NAME - site.length - hash.length - 2;
+  const cut = sanitizeName(branch).slice(0, room).replace(/-+$/, "");
   return `${cut}-${hash}-${site}`;
 };
 

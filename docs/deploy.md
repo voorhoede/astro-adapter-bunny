@@ -37,16 +37,33 @@ Paths are relative to the project root and use forward slashes. bunny.net's cont
 
 A release is one build of one commit, and is not changed once deployed. A rebuild of the same commit, such as for changed content, makes a release of its own:
 
-- **A storage zone** that holds the release's `dist/client` at its root, named after the release and the site, such as `3f9a1c2e-docs-voorhoede`. The release part is eight hex characters of a hash of the workflow run's id and attempt, so a name is never used twice. The release file and the GitHub deployment record its commit.
+- **A storage zone** that holds the release's `dist/client` at its root, named after the release and the site, such as `3f9a1c2e-docs-voorhoede`. The release part is eight hex characters of a hash of the workflow run's id and attempt, so a name is never used twice. The GitHub deployment records its commit.
 - **A middleware Edge Script** with the release's `dist/index.js` and its variables and secrets, named like the zone, only for sites with `dist/index.js`. A script keeps the type it was created with, so it has to be created as a middleware script, not a standalone one.
-- **A release pull zone**, named like the zone, with the storage zone as its origin and the script as its middleware. It points at its release for as long as the release exists, so the release's URL never changes.
+- **A release pull zone**, named like the zone, with the storage zone as its origin and the script as its middleware. It points at its release for as long as the release exists, so the release's URL never changes. One more rule there sets `X-Robots-Tag: noindex` on every URL of its own hostname, so search engines keep to the site's own domain; it matches no other hostname, and a rollback leaves it out when it copies the release's rules to a branch pull zone.
 
 The storage zone and the script do not refer to each other; only a pull zone links them. So the release pull zone can be made only once both exist.
 
 Two more kinds of pull zone move between releases, pointing at one by its storage zone and its script:
 
 - **A branch pull zone** per branch that deploys, which serves as that branch's preview and moves to its newest release.
-Production is the branch pull zone of the production branch; the site's custom hostnames go on it, added once by hand.
+Production is the branch pull zone of the production branch; the site's custom hostnames go on it, added once by hand. A switch sends only the fields it sets, so hostnames stay. Measured on bunny.net on 2026-11-30: a custom hostname on a branch pull zone kept its settings through a deploy and a rollback, and after the rollback served the release the branch pointed at.
+
+Two branches can come to one branch pull zone name, since a name takes only lowercase letters, digits and hyphens: `feat/a-b` and `feat/a_b`, or `Main` and `main`. The branch that has the name keeps it and the other gets the name with a short hash of its full name, so neither replaces the other's site or deletes its pull zone, and nobody has to rename a branch. Which pull zone is a branch's, in this order:
+
+1. The one with its hash, when that exists. A branch that once got it keeps it, also after the other branch is gone, so its URL never moves.
+2. None yet, when its name is another branch's. bunny.net does not record which branch a pull zone is for, so the holder is the branch of the deployment that names the release the pull zone serves now, and the default branch for production's pull zone, also before it has a deployment. Only one branch can be that, and the deployments a branch left behind hold nothing once its pull zone is gone.
+3. The one with its name.
+
+A deploy of a branch without one makes it: with its name when that is free, and with its hash when the name is another branch's or bunny.net refuses it as taken. bunny.net takes a name once, so of two branches that make the same name at the same moment one is refused and takes its hash. A rollback and a teardown only use the pull zone that is the branch's. Not covered: a release without a deployment, such as of a deploy that stopped after the switch and before recording one, is nobody's, so another branch with that name takes the pull zone.
+
+Measured on bunny.net on 2026-12-14, with GitHub as the stand-in of `actions/try`:
+
+- A name that is taken was refused with 400 and the key `pullzone.name_taken`, also one of another account. Of two creates of one name at the same moment exactly one passed, five times out of five. A name was free again at once after its pull zone was deleted.
+- With `feat/a-b` on its name, `feat/a_b` got `feat-a-b-1d993f-{site}`, and `Main` got `main-eb814b-{site}` without any deployment of `main`. Both kept their URLs on a second deploy.
+- The teardown of `feat/a-b` removed only its own pull zone, `feat/a_b` kept its hash on the next deploy, and `feat/a.b` then got the name, now free.
+- Two branches that claimed the same name at the same moment each got a pull zone, one with the name and one with its hash, five times out of five.
+
+A branch pull zone outlives its branch when the teardown does not run or fails, and its releases stay too, since a pull zone serves one and deployments name the others. The scheduled clean-up removes the pull zone no branch or tag of the repository maps to, by its name or by its name with the hash, and counts a deployment of a branch that is gone as none. It only takes a pull zone that serves a release of its own site, since another site's name can end in this one's, and it stops when GitHub's list lacks the default branch. Measured on bunny.net on 2026-12-14, with GitHub as the stand-in of `actions/try`: with `feat/gone` no longer among the branches, its pull zone and its release were deleted; the pull zones of `main` and `feat/alive` stayed, as did a release of `feat/alive` without a deployment that its pull zone served, and the pull zone `main-x-{site}` of a second site named `x-{site}`. A list without `main` deleted nothing.
 
 Several pull zones can point at the same release. Measured on bunny.net on 2026-11-23: one middleware script served two pull zones at once, each from its own storage zone, and the script's `LinkedPullZones` listed both.
 
@@ -60,7 +77,7 @@ Several pull zones can point at the same release. Measured on bunny.net on 2026-
 4. **Check the release pull zone.** The branch pull zone switches only when this passes.
 5. **Switch the branch pull zone** to the release (see below), making it on the branch's first deploy, and check it.
 
-A check reads `.bunny/release.json` at the root of the release's storage zone through the pull zone: it names the release, so it tells two builds of one commit apart.
+A check reads `.bunny/release.json` at the root of the release's storage zone through the pull zone: it names the release and nothing else, since it is public, so it tells two builds of one commit apart without showing the commit or when it was deployed.
 
 A rollback switches a branch pull zone to an earlier release that still exists. No file is uploaded and no hostname moves.
 
@@ -80,7 +97,11 @@ Measured on bunny.net on 2026-11-23, with every request reaching edge servers in
 
 Untested: switching from other regions, and switching a pull zone without a script, as a static site has.
 
-The redirect and header rules belong to the pull zone, not to the release, so they change in a separate step after the switch. Until they do, a prerendered page of the new release can get the Content-Security-Policy of the old one. How long that lasts is untested.
+The redirect and header rules belong to the pull zone, not to the release, and bunny.net takes one rule per request and none in the pull zone's own call. So send the switch and every rule request at the same time, then purge. Measured on bunny.net on 2026-11-30, polling a page and its header every 100 ms: with the rules sent one after another, a page of the new release got the old release's header for 4.8 s in one switch of three; with everything sent at once, for 4.3 s in one switch of eight, and not at all in the other seven. The rest is how fast bunny.net spreads a change over its edge. Until it has, a prerendered page can get the Content-Security-Policy of the other release, which blocks its inline scripts and styles until the visitor reloads.
+
+That poll used a new query string every time, so it went past the cache. bunny.net caches the header an edge rule sets together with the response: on 2026-11-30 a cached page kept the old value of a changed rule for 2 minutes, on two edge servers, while requests past the cache got the new value. A mismatched pair that lands in the cache would so stay until the next purge or the end of `s-maxage`. Measured through the cache on 2026-12-14: 30 switches between two releases of 14 rules each, five pages polled every 150 ms without a query string until 30 s after the purge, 26,503 responses from four edge servers in France and the UK. No page had a header of the other release, none lacked a header, and none was mismatched after 30 s. The new release answered 0.3 to 5.1 s after the purge. So the purge follows the switch at once, without a wait or a second purge. Not measured: other regions, and a site with a script.
+
+A call of the switch can fail after others of it landed, such as a rule after the storage zone. Then put back the release and the rules the pull zone served before, purge, and fail. Measured on 2026-12-14: a switch with one rule bunny.net refuses ("At least one condition is required") went back to the previous storage zone and its 14 rules with their values.
 
 ## Pull zone settings
 
@@ -184,12 +205,21 @@ Only the policy is listed: other headers Astro saw while prerendering, such as a
 
 Translate the file into edge rules with the action "Set response header", one group per header name. Every rule has the trigger "the response header is missing" (trigger "Response header", match none of `*`), which keeps a header a route sets itself:
 
-- **One value for every URL**: the value of `/*` when the file has that path, else the most common value. Its rule has no other trigger.
-- **Every other value** gets a rule per wildcard path and a rule per 5 exact paths, with a URL trigger for those paths. Use the same anchored pattern as for redirects.
+- **The value of `/*`** goes on every URL. Its rule has no other trigger.
+- **Every other value** gets a rule per wildcard path and a rule per 5 exact paths, with a URL trigger for those paths. Use the same anchored pattern as for redirects. A value only some paths have stays on those paths, however many there are.
+- **A line `! Name`** under a path leaves that header off the path, as in Netlify's and Cloudflare's `_headers`. Every rule for that header gets a URL trigger that matches none of those paths. With the "missing" trigger and its own paths, a rule has room for 3 such triggers, so 15 paths.
 
-Where two rules set the same header on one URL, the rule with the higher `OrderIndex` wins, whatever order they were made in, and the "missing" trigger looks at the response from the origin, not at a header an earlier rule set. So give the rules an `OrderIndex` from general to specific: the values for every URL, then the wildcard paths, shortest first, then the exact paths. A list of exceptions instead does not scale: a rule takes 5 triggers of 5 patterns, so about 20 paths with another value already break it.
+Where two rules set the same header on one URL, the rule with the higher `OrderIndex` wins, whatever order they were made in, and the "missing" trigger looks at the response from the origin, not at a header an earlier rule set. So give the rules an `OrderIndex` from general to specific: the value of `/*`, then the other wildcard paths, shortest first, then the exact paths. A list of exceptions instead does not scale: a rule takes 5 triggers of 5 patterns, so about 20 paths with another value already break it.
 
 Measured on bunny.net on 2026-11-27: two rules on one URL, created in both orders and with both `OrderIndex` values; and a build whose `_headers` has `/*` with a `frame-ancestors` policy and 21 pages with their own: every page got its own policy, every other file `frame-ancestors`, and an on-demand page kept its own. On a pull zone created moments before, the rules and the script answered about 20 seconds after the release file did.
+
+bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index", and refuses a new rule whose index another rule has; an update is not checked ([ordering](https://bunny.net/docs/cdn/edge-rules/ordering.md)). So number the rules on the pull zone itself, in their own order, after the highest index any rule on it has, the site owner's included: no request then asks for an index that is taken, whatever order they arrive in, and the rules can go out together. Send the deletes of rules the release no longer has after those, one at a time. Measured on bunny.net on 2026-12-14:
+
+- Numbered from 0, a deploy of 14 rules failed with "Order index must be unique", sent together and one after another.
+- Numbered from 1 in place, a new rule in the middle of the list was refused, because the rule after it still had that index, and so was a new rule at the index of a rule deleted just before.
+- A delete sent next to other requests undid them or was undone: rules deleted with 204 were back, and rules made with 201 were gone.
+- Numbered after the highest index, with the deletes one at a time afterwards, 22 changes in a row landed as sent: rules added in the middle, removed, reordered, swapped and all replaced, with and without a rule of the site owner at index 3, up to 40 rules at once.
+- 48 rules sent together never got a 429.
 
 Measured on bunny.net on 2026-11-17 with `security.csp`: the edge rules made from the file set each prerendered page's own policy, two pages with different policies each got theirs, an on-demand page kept its own, and no prerendered page carried a `<meta>` policy.
 

@@ -16671,24 +16671,42 @@ const requestList = async (path, search) => {
 const RULE_PREFIX = "astro-adapter-bunny: ";
 const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "edgerules");
 /**
-* Makes the actions' rules on a pull zone match `rules`. A rule with the same
-* description is updated in place, so a header never goes missing in between;
-* then the actions' rules the build no longer has are deleted. A rule without
-* the prefix belongs to the site owner, and a read-only rule cannot change.
+* The requests that make the actions' rules on a pull zone match `rules`, read
+* from the pull zone now and sent later, so a switch can send them together
+* with its own call. A rule with the same description is updated in place, so
+* a header never goes missing in between; the actions' rules the build no
+* longer has are deleted. A rule without the prefix belongs to the site owner,
+* and a read-only rule cannot change. bunny.net takes one rule per request.
+*
+* bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
+* and refuses a new rule whose index another rule has, also one deleted
+* seconds before. So the rules are numbered here, in the order of the index
+* they came with, after the highest index on the pull zone: no request can
+* then ask for an index that is taken, in whatever order they arrive.
+*
+* The deletes are apart, to send one at a time after `updates`: a delete that
+* ran next to another request undid it or was undone by it (measured on
+* 2026-12-14: rules deleted with 204 were back, and new rules were gone).
 */
-const applyEdgeRules = async ({ pullZoneId, rules }) => {
-	const ours = (await request$1("GET", posix.join("pullzone", String(pullZoneId)))).EdgeRules.filter((rule) => rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly);
-	for (const rule of rules) {
-		const existing = ours.find((current) => current.Description === rule.Description);
-		let body = rule;
-		if (existing) body = {
-			...rule,
-			Guid: existing.Guid
-		};
-		await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
-	}
+const edgeRuleChanges = async ({ pullZoneId, rules }) => {
+	const pullZone = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
+	const ours = /* @__PURE__ */ new Map();
+	for (const rule of pullZone.EdgeRules) if (rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly) ours.set(rule.Description, rule);
+	const highest = Math.max(0, ...pullZone.EdgeRules.map((rule) => rule.OrderIndex ?? 0));
 	const wanted = new Set(rules.map((rule) => rule.Description));
-	for (const rule of ours) if (!wanted.has(rule.Description)) await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+	return {
+		updates: rules.toSorted((a, b) => (a.OrderIndex ?? 0) - (b.OrderIndex ?? 0)).map((rule, index) => async () => {
+			const body = {
+				...rule,
+				OrderIndex: highest + index + 1,
+				Guid: ours.get(rule.Description)?.Guid
+			};
+			await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
+		}),
+		deletes: [...ours.values()].filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
+			await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+		})
+	};
 };
 /**
 * The actions' rules on a pull zone, without the fields bunny.net adds, so a
@@ -16721,6 +16739,7 @@ const readEdgeRules = async ({ pullZoneId }) => {
 const getPullZone = async ({ name }) => {
 	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
 };
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
 const listPullZones = ({ search }) => requestList("pullzone", { search });
 const createPullZone = ({ name, storageZoneId }) => request$1("POST", "pullzone", { body: {
 	Name: name,
@@ -16739,27 +16758,31 @@ const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, set
 		CacheControlMaxAgeOverride: 2592e3,
 		CacheControlPublicMaxAgeOverride: 0
 	};
-	await request$1("POST", posix.join("pullzone", String(id)), { body: {
-		...settings,
-		OriginType: 2,
-		StorageZoneId: storageZoneId,
-		MiddlewareScriptId: scriptId ?? null,
-		EnableSmartCache: false,
-		IgnoreQueryStrings: false,
-		DisableCookies: false,
-		EnableCacheSlice: false,
-		...cache
-	} });
-	const hostname = new URL("https://b-cdn.net");
-	hostname.hostname = `${name}.b-cdn.net`;
-	await request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-		Hostname: hostname.hostname,
-		ForceSSL: true
-	} });
-	await applyEdgeRules({
+	const ruleChanges = await edgeRuleChanges({
 		pullZoneId: id,
 		rules
 	});
+	const hostname = new URL("https://b-cdn.net");
+	hostname.hostname = `${name}.b-cdn.net`;
+	await Promise.all([
+		request$1("POST", posix.join("pullzone", String(id)), { body: {
+			...settings,
+			OriginType: 2,
+			StorageZoneId: storageZoneId,
+			MiddlewareScriptId: scriptId ?? null,
+			EnableSmartCache: false,
+			IgnoreQueryStrings: false,
+			DisableCookies: false,
+			EnableCacheSlice: false,
+			...cache
+		} }),
+		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+			Hostname: hostname.hostname,
+			ForceSSL: true
+		} }),
+		...ruleChanges.updates.map((update) => update())
+	]);
+	for (const remove of ruleChanges.deletes) await remove();
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
@@ -16806,6 +16829,7 @@ const updateScriptValues = async ({ id, variables, secrets }) => {
 const getStorageZone = async ({ name }) => {
 	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
 };
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
 const listStorageZones = ({ search }) => requestList("storagezone", { search });
 const createStorageZone = (zone) => request$1("POST", "storagezone", { body: zone });
 const updateStorageZone = ({ id, ...settings }) => request$1("POST", posix.join("storagezone", String(id)), { body: settings });
@@ -33349,6 +33373,11 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
 		step((generator = generator.apply(thisArg, _arguments || [])).next());
 	});
 };
+function getAuthString(token, options) {
+	if (!token && !options.auth) throw new Error("Parameter token or opts.auth is required");
+	else if (token && options.auth) throw new Error("Parameters token and opts.auth may not both be specified");
+	return typeof options.auth === "string" ? options.auth : `token ${token}`;
+}
 function getProxyAgent(destinationUrl) {
 	return new import_lib.HttpClient().getAgent(destinationUrl);
 }
@@ -33364,6 +33393,16 @@ function getProxyFetch(destinationUrl) {
 }
 function getApiBaseUrl() {
 	return process.env["GITHUB_API_URL"] || "https://api.github.com";
+}
+function getUserAgentWithOrchestrationId(baseUserAgent) {
+	var _a;
+	const orchId = (_a = process.env["ACTIONS_ORCHESTRATION_ID"]) === null || _a === void 0 ? void 0 : _a.trim();
+	if (orchId) {
+		const tag = `actions_orchestration_id/${orchId.replace(/[^a-z0-9_.-]/gi, "_")}`;
+		if (baseUserAgent === null || baseUserAgent === void 0 ? void 0 : baseUserAgent.includes(tag)) return baseUserAgent;
+		return `${baseUserAgent ? `${baseUserAgent} ` : ""}${tag}`;
+	}
+	return baseUserAgent;
 }
 // ../node_modules/universal-user-agent/index.js
 function getUserAgent() {
@@ -36085,9 +36124,32 @@ const defaults = {
 		fetch: getProxyFetch(baseUrl)
 	}
 };
-Octokit.plugin(restEndpointMethods, paginateRest).defaults(defaults);
+const GitHub = Octokit.plugin(restEndpointMethods, paginateRest).defaults(defaults);
+/**
+* Convience function to correctly format Octokit Options to pass into the constructor.
+*
+* @param     token    the repo PAT or GITHUB_TOKEN
+* @param     options  other options to set
+*/
+function getOctokitOptions(token, options) {
+	const opts = Object.assign({}, options || {});
+	const auth = getAuthString(token, opts);
+	if (auth) opts.auth = auth;
+	const userAgent = getUserAgentWithOrchestrationId(opts.userAgent);
+	if (userAgent) opts.userAgent = userAgent;
+	return opts;
+}
 // ../node_modules/@actions/github/lib/github.js
 const context = new Context();
+/**
+* Returns a hydrated octokit ready to use for GitHub Actions
+*
+* @param     token    the repo PAT or GITHUB_TOKEN
+* @param     options  other options to set
+*/
+function getOctokit(token, options, ...additionalPlugins) {
+	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
+}
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36104,8 +36166,6 @@ const siteName = () => {
 };
 /** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
 const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
-/** The commit that was built: a pull request's own commit, not the merge commit GitHub makes. */
-const commitSha = () => context.payload.pull_request?.head.sha ?? context.sha;
 /**
 * The name of this run's release, its storage zone, script and pull zone, such
 * as 3f9a1c2e-astro-adapter-bunny-voorhoede: a hash of the workflow run and
@@ -36119,16 +36179,25 @@ const releaseName = () => {
 };
 /**
 * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit is cut, with a short hash of its full name, so two
-* long branches that start alike still get different names.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
 */
 const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
 	const site = siteName();
-	const slug = sanitizeName(branch);
-	const room = MAX_NAME - site.length - 1;
-	if (slug.length <= room) return `${slug}-${site}`;
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
 };
 /** The address bunny.net gives a pull zone. */
 const pullZoneUrl = (name) => {
@@ -36136,25 +36205,141 @@ const pullZoneUrl = (name) => {
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
 };
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
+};
+// shared/releases/branch-pull-zone.ts
+/**
+* The branch's pull zone, made when it has none. bunny.net takes a name once,
+* so of two branches that make the same name at the same moment one is
+* refused, and takes the name with the hash.
+*/
+const claimBranchPullZone = async ({ branch, storageZoneId }) => {
+	const { pullZone, nameIsFree } = await ownPullZone(branch);
+	if (pullZone) return pullZone;
+	if (nameIsFree) try {
+		return await createPullZone({
+			name: branchPullZoneName(branch),
+			storageZoneId
+		});
+	} catch (error) {
+		if (!(error instanceof BunnyError && error.key === "pullzone.name_taken")) throw error;
+	}
+	return createPullZone({
+		name: uniqueBranchPullZoneName(branch),
+		storageZoneId
+	});
+};
+const ownPullZone = async (branch) => {
+	const unique = await getPullZone({ name: uniqueBranchPullZoneName(branch) });
+	if (unique) return {
+		pullZone: unique,
+		nameIsFree: false
+	};
+	if (await otherBranchOnName(branch)) return {
+		pullZone: void 0,
+		nameIsFree: false
+	};
+	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
+	return {
+		pullZone,
+		nameIsFree: !pullZone
+	};
+};
+/**
+* The other branch that holds the pull zone with this branch's name, if there
+* is one. bunny.net does not record which branch a pull zone is for, so the
+* holder is the branch of the deployment that names the release the pull zone
+* serves now. Only one branch can be that, and a branch that is gone holds
+* nothing once its pull zone is. The default branch holds production's pull
+* zone also before it has a deployment. A release without a deployment, such
+* as of a deploy that stopped before recording one, is nobody's.
+*/
+const otherBranchOnName = async (branch) => {
+	const name = branchPullZoneName(branch);
+	const production = context.payload.repository?.default_branch;
+	if (production && production !== branch && branchPullZoneName(production) === name) return production;
+	const release = await servedRelease({ name });
+	if (!release) return;
+	const deployment = await findDeployment((other) => other.release === release);
+	if (!deployment?.branch || deployment.branch === branch) return;
+	return deployment.branch;
+};
+/** The release a pull zone serves, which is its storage zone's name; undefined without a pull zone or its storage zone. */
+const servedRelease = async ({ name }) => {
+	const listed = await getPullZone({ name });
+	if (!listed) return;
+	const pullZone = await getPullZoneById({ id: listed.Id });
+	try {
+		return (await getStorageZoneById({ id: pullZone.StorageZoneId })).Name;
+	} catch (error) {
+		if (error instanceof BunnyError && error.status === 404) return;
+		throw error;
+	}
+};
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
-* base, with the release's name and the commit it was built from. A check
-* reads it through a pull zone to see which release answers.
+* base, with the release's name and nothing else: it is public, and the name
+* is already in the release's own hostname. A check reads it through a pull
+* zone to see which release answers.
 */
 const RELEASE_FILE = ".bunny/release.json";
-const uploadReleaseFile = async ({ storageZone, release, sha }) => {
-	const body = new TextEncoder().encode(JSON.stringify({
-		release,
-		commit: sha,
-		deployedAt: (/* @__PURE__ */ new Date()).toISOString()
-	}));
+const uploadReleaseFile = async ({ storageZone, release }) => {
+	const body = new TextEncoder().encode(JSON.stringify({ release }));
 	await uploadFile({
 		storageZone,
 		path: RELEASE_FILE,
 		body
 	});
 };
+// shared/releases/release-rules.ts
+const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
+/**
+* The rules of a release's own pull zone: those of its build, and one that
+* keeps its own URL out of search engines, also for a release of production.
+* The rule only matches that pull zone's hostname, so it does nothing should
+* it end up on another pull zone.
+*/
+const releaseRules = ({ name, rules }) => [...rules, {
+	Description: NOINDEX,
+	Enabled: true,
+	ActionType: 5,
+	ActionParameter1: "X-Robots-Tag",
+	ActionParameter2: "noindex",
+	TriggerMatchingType: 0,
+	Triggers: [{
+		Type: 0,
+		PatternMatches: [`${pullZoneUrl(name).origin}/*`],
+		PatternMatchingType: 0
+	}],
+	OrderIndex: rules.length + 1
+}];
 // shared/releases/wait-for-release.ts
 /**
 * Waits until a pull zone answers with a release: its release file names it.
@@ -36195,42 +36380,37 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, making it on the branch's first
-* deploy, then purges it and waits until it answers with the release. When it
-* does not, it points the pull zone back at the release it served before and
+* Points a branch pull zone at a release, then purges it and waits until it answers with the release. When a
+* call of the switch fails or the pull zone does not answer with the release,
+* it points the pull zone back at the release and rules it served before and
 * fails, so a branch never stays on a release that was not confirmed.
 */
-const switchPullZone = async ({ name, release, storageZoneId, scriptId, rules, settings }) => {
-	let pullZone = await getPullZone({ name });
-	const created = !pullZone;
-	if (!pullZone) pullZone = await createPullZone({
-		name,
-		storageZoneId
-	});
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings }) => {
+	const name = pullZone.Name;
 	let previous;
-	if (!created && pullZone.StorageZoneId !== storageZoneId) previous = {
+	if (pullZone.StorageZoneId !== storageZoneId) previous = {
 		storageZoneId: pullZone.StorageZoneId,
 		scriptId: pullZone.MiddlewareScriptId ?? void 0,
 		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
 	};
 	const url = pullZoneUrl(name);
-	await configurePullZone({
-		id: pullZone.Id,
-		name,
-		storageZoneId,
-		scriptId,
-		rules,
-		settings
-	});
-	await purgePullZone({ id: pullZone.Id });
 	try {
+		await configurePullZone({
+			id: pullZone.Id,
+			name,
+			storageZoneId,
+			scriptId,
+			rules,
+			settings
+		});
+		await purgePullZone({ id: pullZone.Id });
 		await waitForRelease({
 			url,
 			release
 		});
 	} catch (error) {
 		if (!previous) throw error;
-		warning(`${url.href} did not answer with the new release, so it goes back to the one it served before.`);
+		warning(`${url.href} did not switch to the new release, so it goes back to the one it served before.`);
 		await configurePullZone({
 			id: pullZone.Id,
 			name,
@@ -36300,7 +36480,7 @@ const buildEdgeRules = ({ manifest, files }) => {
 	}
 	return rules.map((rule, index) => ({
 		...rule,
-		OrderIndex: index
+		OrderIndex: index + 1
 	}));
 };
 const read = (path) => {
@@ -36313,6 +36493,7 @@ const urlTrigger = (patterns, matching) => ({
 	PatternMatches: patterns,
 	PatternMatchingType: matching
 });
+const MAX_TRIGGERS = 5;
 const chunks = (items) => {
 	const result = [];
 	for (let i = 0; i < items.length; i += 5) result.push(items.slice(i, i + 5));
@@ -36377,56 +36558,75 @@ const redirectTarget = (segments, target) => {
 	})}`;
 };
 /**
-* Per header: one rule with the value for every URL, which is the value of
-* `/*` when the file has it, else the most common; then a rule per other value
-* and kind of path. Each only sets the header when the response from the
-* origin has none, so a route's own header stays.
+* Per header: a rule per value and kind of path, setting the header where the
+* response from the origin has none, so a route's own header stays. Only the
+* value of `/*` goes on every URL; a value for some paths stays on those.
 *
 * Where two rules match one URL, the one with the higher OrderIndex wins
-* (measured on 2026-11-27), so the rules are ordered from general to specific:
-* the value for every URL, then wildcard paths, shortest first, then exact
-* paths. That needs no list of exceptions, which would run into bunny.net's
-* limit of 5 triggers per rule.
+* (measured on 2026-11-27), so the rules go from general to specific: `/*`,
+* then other wildcard paths, shortest first, then exact paths.
+*
+* A line `! Name` under a path leaves that header off the path, as Netlify's
+* and Cloudflare's `_headers` do: every rule for the header gets a trigger
+* that matches none of those paths.
 */
 const headerRules = (file) => {
 	const byHeader = /* @__PURE__ */ new Map();
+	const detached = /* @__PURE__ */ new Map();
 	let path;
 	for (const line of lines(file)) {
 		if (line.startsWith("/")) {
 			path = line;
 			continue;
 		}
+		if (!path) continue;
+		if (line.startsWith("!")) {
+			const name = line.slice(1).trim();
+			detached.set(name, [...detached.get(name) ?? [], path]);
+			continue;
+		}
 		const colon = line.indexOf(":");
-		if (!path || colon === -1) continue;
+		if (colon === -1) continue;
 		const name = line.slice(0, colon).trim();
 		const value = line.slice(colon + 1).trim();
 		const values = byHeader.get(name) ?? /* @__PURE__ */ new Map();
 		values.set(value, [...values.get(value) ?? [], path]);
 		byHeader.set(name, values);
 	}
-	const everywhere = [];
-	const specific = [];
+	const ranked = [];
 	for (const [name, values] of byHeader) {
-		const sorted = [...values].sort((a, b) => b[1].length - a[1].length);
-		const first = sorted.find(([, paths]) => paths.includes("/*")) ?? sorted[0];
-		if (!first) continue;
 		const missing = {
 			Type: 2,
 			Parameter1: name,
 			PatternMatches: ["*"],
 			PatternMatchingType: 2
 		};
-		const rule = (description, value, triggers) => ({
-			Description: `${RULE_PREFIX}header ${description}`,
-			Enabled: true,
-			ActionType: 5,
-			ActionParameter1: name,
-			ActionParameter2: value,
-			TriggerMatchingType: 1,
-			Triggers: [missing, ...triggers]
-		});
-		everywhere.push(rule(name, first[0], []));
-		sorted.filter((entry) => entry !== first).forEach(([value, paths], index) => {
+		const without = chunks((detached.get(name) ?? []).map(anchored)).map((patterns) => urlTrigger(patterns, 2));
+		const rule = (description, value, triggers) => {
+			const all = [
+				missing,
+				...triggers,
+				...without
+			];
+			if (all.length > MAX_TRIGGERS) throw new Error(`The ${name} header leaves out more paths with ! than an edge rule can hold: ${all.length} triggers, ${MAX_TRIGGERS} at most.`);
+			return {
+				Description: `${RULE_PREFIX}header ${description}`,
+				Enabled: true,
+				ActionType: 5,
+				ActionParameter1: name,
+				ActionParameter2: value,
+				TriggerMatchingType: 1,
+				Triggers: all
+			};
+		};
+		[...values].forEach(([value, paths], index) => {
+			if (paths.includes("/*")) {
+				ranked.push({
+					rule: rule(name, value, []),
+					rank: 0
+				});
+				return;
+			}
 			const wildcards = paths.filter((path) => path.includes("*"));
 			const exact = paths.filter((path) => !path.includes("*"));
 			[...wildcards.map((path) => ({
@@ -36436,14 +36636,14 @@ const headerRules = (file) => {
 				paths: group,
 				rank: Infinity
 			}))].forEach((group, part) => {
-				specific.push({
+				ranked.push({
 					rule: rule(`${name} ${index + 1}.${part + 1}`, value, [urlTrigger(group.paths.map(anchored), 0)]),
 					rank: group.rank
 				});
 			});
 		});
 	}
-	return [...everywhere, ...specific.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule)];
+	return ranked.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule);
 };
 // deploy/src/check-secrets.ts
 /** Stops before anything is made on bunny.net when an astro:env secret the build requires has no value. */
@@ -36506,7 +36706,6 @@ try {
 		secrets
 	});
 	const config = await loadConfig();
-	const sha = commitSha();
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
 	const hasScript = manifest.script !== void 0;
@@ -36542,7 +36741,10 @@ try {
 				name,
 				storageZoneId: storageZone.Id,
 				scriptId: script?.Id,
-				rules,
+				rules: releaseRules({
+					name,
+					rules
+				}),
 				settings: config.pullZone
 			});
 		})(),
@@ -36560,8 +36762,7 @@ try {
 			});
 			await uploadReleaseFile({
 				storageZone,
-				release: name,
-				sha
+				release: name
 			});
 		})(),
 		(async () => {
@@ -36583,7 +36784,10 @@ try {
 	setOutput("release", name);
 	setOutput("release_url", releaseUrl.href);
 	const branchUrl = await switchPullZone({
-		name: branchPullZoneName(branchName()),
+		pullZone: await claimBranchPullZone({
+			branch: branchName(),
+			storageZoneId: storageZone.Id
+		}),
 		release: name,
 		storageZoneId: storageZone.Id,
 		scriptId: script?.Id,

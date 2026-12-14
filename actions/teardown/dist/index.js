@@ -35897,12 +35897,33 @@ const listDeployments = async ({ environment } = {}) => {
 		...context.repo,
 		...environment && { environment },
 		per_page: 100
-	})).map((deployment) => ({
-		id: deployment.id,
-		sha: deployment.sha,
-		branch: deployment.payload.branch,
-		release: deployment.payload.release
-	}));
+	})).map(toDeployment);
+};
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
 };
 /**
 * A branch's releases in an environment, newest first, each with its commit
@@ -35963,28 +35984,98 @@ const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(n
 const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
 /**
 * The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit is cut, with a short hash of its full name, so two
-* long branches that start alike still get different names.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
 */
 const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
 	const site = siteName();
-	const slug = sanitizeName(branch);
-	const room = MAX_NAME - site.length - 1;
-	if (slug.length <= room) return `${slug}-${site}`;
 	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	return `${slug.slice(0, room - hash.length - 1).replace(/-+$/, "")}-${hash}-${site}`;
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
+};
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
+const deleteStorageZone = ({ id }) => request$1("DELETE", posix.join("storagezone", String(id)));
+// shared/releases/branch-pull-zone.ts
+/**
+* A branch's pull zone. Its name comes from the branch's, but two branches
+* can come to the same name, since a pull zone's takes only lowercase letters,
+* digits and hyphens: `feat/a-b` and `feat/a_b`, or `Main` and `main`. The
+* branch that has the name keeps it, and the other gets a name with a hash of
+* its own, so neither replaces the other's site or deletes its pull zone.
+*
+* A branch that once got the name with the hash keeps that one, also after the
+* other branch is gone, so its URL never moves: that pull zone is looked for
+* first.
+*/
+const findBranchPullZone = async (branch) => (await ownPullZone(branch)).pullZone;
+const ownPullZone = async (branch) => {
+	const unique = await getPullZone({ name: uniqueBranchPullZoneName(branch) });
+	if (unique) return {
+		pullZone: unique,
+		nameIsFree: false
+	};
+	if (await otherBranchOnName(branch)) return {
+		pullZone: void 0,
+		nameIsFree: false
+	};
+	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
+	return {
+		pullZone,
+		nameIsFree: !pullZone
+	};
+};
+/**
+* The other branch that holds the pull zone with this branch's name, if there
+* is one. bunny.net does not record which branch a pull zone is for, so the
+* holder is the branch of the deployment that names the release the pull zone
+* serves now. Only one branch can be that, and a branch that is gone holds
+* nothing once its pull zone is. The default branch holds production's pull
+* zone also before it has a deployment. A release without a deployment, such
+* as of a deploy that stopped before recording one, is nobody's.
+*/
+const otherBranchOnName = async (branch) => {
+	const name = branchPullZoneName(branch);
+	const production = context.payload.repository?.default_branch;
+	if (production && production !== branch && branchPullZoneName(production) === name) return production;
+	const release = await servedRelease({ name });
+	if (!release) return;
+	const deployment = await findDeployment((other) => other.release === release);
+	if (!deployment?.branch || deployment.branch === branch) return;
+	return deployment.branch;
+};
+/** The release a pull zone serves, which is its storage zone's name; undefined without a pull zone or its storage zone. */
+const servedRelease = async ({ name }) => {
+	const listed = await getPullZone({ name });
+	if (!listed) return;
+	const pullZone = await getPullZoneById({ id: listed.Id });
+	try {
+		return (await getStorageZoneById({ id: pullZone.StorageZoneId })).Name;
+	} catch (error) {
+		if (error instanceof BunnyError && error.status === 404) return;
+		throw error;
+	}
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
 	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
 };
 const deleteScript = ({ id }) => request$1("DELETE", posix.join("compute/script", String(id)), { search: { deleteLinkedPullZones: "false" } });
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
-const deleteStorageZone = ({ id }) => request$1("DELETE", posix.join("storagezone", String(id)));
 // shared/releases/is-served.ts
 /**
 * Whether a branch pull zone of the site points at this storage zone. A
@@ -36041,7 +36132,7 @@ try {
 	const environment = getInput("environment", { required: true });
 	const branch = branchName();
 	if (isProductionBranch(branch)) throw new Error(`${branch} is the production branch, which a teardown never removes.`);
-	const pullZone = await getPullZone({ name: branchPullZoneName(branch) });
+	const pullZone = await findBranchPullZone(branch);
 	if (pullZone) {
 		await deletePullZone({ id: pullZone.Id });
 		info(`Deleted pull zone ${pullZone.Name}`);

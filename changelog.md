@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `! Name` under a path in `_headers` leaves that header off the path.
+- A release's own URL answers with `X-Robots-Tag: noindex`; the branch's URL does not.
+- `clean-up` takes `commits_to_keep`: the newest release of each of the newest commits stays too, so rebuilds for content do not push out the code before them.
+- `clean-up-orphans` also deletes the pull zone and the releases of a branch that is gone, such as when its pull request's teardown never ran or failed. It needs `contents: read` to list the branches and tags.
+- The runner in `actions/try` runs an action against GitHub itself with `--github`, such as a rollback while GitHub Actions is down.
+
+### Changed
+- A header set for some paths in `_headers` stays on those paths; only the value of `/*` goes on every URL. Before, the most common value went on every URL.
+- `.bunny/release.json` holds only the release's name, no commit or time.
+- A switch sends the pull zone's own call and every edge rule at the same time, instead of one after another.
+- **Breaking:** `deploy` reads the repository's deployments, so it takes `github_token` and its workflow needs `deployments: read`. A workflow that records deployments already has `deployments: write`.
+
+### Fixed
+- A branch whose name comes to the pull zone of another branch, such as `feat/a_b` next to `feat/a-b` or `Main` next to `main`, no longer replaces that branch's site and no longer deletes its pull zone on teardown. It gets a pull zone with a short hash of its own name, and keeps it.
+- Edge rules are numbered from 1, after the highest index on the pull zone. bunny.net refuses a new rule whose index another rule has, and takes 0 as no index, which failed every deploy with more than one rule with "Order index must be unique".
+- Rules a release no longer has are deleted one at a time after the switch. Deleted next to the other requests, they came back or took new rules with them.
+- A switch of which a call fails, such as one edge rule, goes back to the release and rules the pull zone served before. Only a pull zone that did not answer with the new release did.
+
 ## [0.2.0] - 2026-11-27
 
 ### Changed

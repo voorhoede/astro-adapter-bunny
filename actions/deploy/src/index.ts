@@ -4,8 +4,10 @@ import { join, posix } from "node:path";
 import { configurePullZone, createPullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
-import { branchName, branchPullZoneName, commitSha, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
+import { branchName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
+import { claimBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
+import { releaseRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { waitForRelease } from "../../shared/releases/wait-for-release.ts";
 import { loadConfig } from "../../shared/config.ts";
@@ -29,7 +31,6 @@ try {
   checkSecrets({ manifest, secrets });
 
   const config = await loadConfig();
-  const sha = commitSha();
   const name = releaseName();
   const clientDir = manifest.assets.dir;
   const hasScript = manifest.script !== undefined;
@@ -75,7 +76,7 @@ try {
         name,
         storageZoneId: storageZone.Id,
         scriptId: script?.Id,
-        rules,
+        rules: releaseRules({ name, rules }),
         settings: config.pullZone,
       });
     })(),
@@ -90,7 +91,7 @@ try {
         });
       }
       // Last, so a pull zone that answers with it has every other file.
-      await uploadReleaseFile({ storageZone, release: name, sha });
+      await uploadReleaseFile({ storageZone, release: name });
     })(),
     (async () => {
       if (!script || !manifest.script) {
@@ -112,9 +113,9 @@ try {
   setOutput("release", name);
   setOutput("release_url", releaseUrl.href);
 
-  // 4. Then the branch's pull zone moves to it, and goes back when it does not answer with it.
+  // 4. Then the branch's pull zone moves to it, made on the branch's first deploy, and goes back when it does not answer with it.
   const branchUrl = await switchPullZone({
-    name: branchPullZoneName(branchName()),
+    pullZone: await claimBranchPullZone({ branch: branchName(), storageZoneId: storageZone.Id }),
     release: name,
     storageZoneId: storageZone.Id,
     scriptId: script?.Id,

@@ -5,6 +5,7 @@ import * as fs from "fs";
 import { constants, existsSync, promises, readFileSync } from "fs";
 import "path";
 import * as events from "events";
+import { createHash } from "node:crypto";
 import "child_process";
 import "timers";
 import { posix } from "node:path";
@@ -16542,79 +16543,6 @@ function error(message, properties = {}) {
 function info(message) {
 	process.stdout.write(message + os$1.EOL);
 }
-// shared/bunny/request.ts
-const HOST = new URL("https://api.bunny.net/");
-var BunnyError = class extends Error {
-	status;
-	key;
-	constructor(status, key, message) {
-		super(message);
-		this.name = "BunnyError";
-		this.status = status;
-		this.key = key;
-	}
-};
-/**
-* Calls bunny.net's API with the action's `bunny_api_key`. Paths have no
-* leading slash, such as `pullzone/123`.
-*/
-const request$1 = async (method, path, { body, search } = {}) => {
-	const url = new URL(path, HOST);
-	for (const [name, value] of Object.entries(search ?? {})) url.searchParams.set(name, value);
-	const send = () => fetch(url, {
-		method,
-		headers: {
-			AccessKey: getInput("bunny_api_key", { required: true }),
-			Accept: "application/json",
-			...body !== void 0 && { "Content-Type": "application/json" }
-		},
-		...body !== void 0 && { body: JSON.stringify(body) }
-	});
-	let response = await send();
-	for (let attempt = 1; response.status === 429 && attempt <= 5; attempt++) {
-		const seconds = Number(response.headers.get("retry-after")) || attempt;
-		await response.body?.cancel();
-		await new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
-		response = await send();
-	}
-	const text = await response.text();
-	const data = text ? parseJson(text) : void 0;
-	if (!response.ok) {
-		const error = data;
-		throw new BunnyError(response.status, error?.ErrorKey, `${method} ${path} answered ${response.status}: ${error?.Message ?? text}`);
-	}
-	return data;
-};
-const parseJson = (text) => {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return text;
-	}
-};
-/**
-* Lists every item of a bunny.net list. Some lists answer a plain array, others
-* a page with `Items` and `HasMoreItems`, depending on the endpoint and query.
-*/
-const requestList = async (path, search) => {
-	const items = [];
-	for (let page = 1;; page++) {
-		const result = await request$1("GET", path, { search: {
-			...search,
-			page: String(page),
-			perPage: "1000"
-		} });
-		if (Array.isArray(result)) return result;
-		items.push(...result.Items);
-		if (!result.HasMoreItems) return items;
-	}
-};
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
-const deleteStorageZone = ({ id }) => request$1("DELETE", posix.join("storagezone", String(id)));
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
 	/**
@@ -34179,7 +34107,7 @@ function withDefaults$1(oldEndpoint, newDefaults) {
 		defaults: withDefaults$1.bind(null, endpoint2)
 	});
 }
-var request = withDefaults$1(endpoint, defaults_default);
+var request$1 = withDefaults$1(endpoint, defaults_default);
 /* v8 ignore next -- @preserve */
 /* v8 ignore else -- @preserve */
 // ../node_modules/@octokit/graphql/dist-bundle/index.js
@@ -34260,7 +34188,7 @@ function withDefaults(request2, newDefaults) {
 		endpoint: newRequest.endpoint
 	});
 }
-withDefaults(request, {
+withDefaults(request$1, {
 	headers: { "user-agent": `octokit-graphql.js/${VERSION$3} ${getUserAgent()}` },
 	method: "POST",
 	url: "/graphql"
@@ -34348,7 +34276,7 @@ var Octokit = class {
 	constructor(options = {}) {
 		const hook = new before_after_hook_default.Collection();
 		const requestDefaults = {
-			baseUrl: request.endpoint.DEFAULTS.baseUrl,
+			baseUrl: request$1.endpoint.DEFAULTS.baseUrl,
 			headers: {},
 			request: Object.assign({}, options.request, { hook: hook.bind(null, "request") }),
 			mediaType: {
@@ -34360,7 +34288,7 @@ var Octokit = class {
 		if (options.baseUrl) requestDefaults.baseUrl = options.baseUrl;
 		if (options.previews) requestDefaults.mediaType.previews = options.previews;
 		if (options.timeZone) requestDefaults.headers["time-zone"] = options.timeZone;
-		this.request = request.defaults(requestDefaults);
+		this.request = request$1.defaults(requestDefaults);
 		this.graphql = withCustomRequest(this.request).defaults(requestDefaults);
 		this.log = createLogger(options.log);
 		this.hook = hook;
@@ -35909,6 +35837,86 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
+// shared/bunny/request.ts
+const HOST = new URL("https://api.bunny.net/");
+var BunnyError = class extends Error {
+	status;
+	key;
+	constructor(status, key, message) {
+		super(message);
+		this.name = "BunnyError";
+		this.status = status;
+		this.key = key;
+	}
+};
+/**
+* Calls bunny.net's API with the action's `bunny_api_key`. Paths have no
+* leading slash, such as `pullzone/123`.
+*/
+const request = async (method, path, { body, search } = {}) => {
+	const url = new URL(path, HOST);
+	for (const [name, value] of Object.entries(search ?? {})) url.searchParams.set(name, value);
+	const send = () => fetch(url, {
+		method,
+		headers: {
+			AccessKey: getInput("bunny_api_key", { required: true }),
+			Accept: "application/json",
+			...body !== void 0 && { "Content-Type": "application/json" }
+		},
+		...body !== void 0 && { body: JSON.stringify(body) }
+	});
+	let response = await send();
+	for (let attempt = 1; response.status === 429 && attempt <= 5; attempt++) {
+		const seconds = Number(response.headers.get("retry-after")) || attempt;
+		await response.body?.cancel();
+		await new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
+		response = await send();
+	}
+	const text = await response.text();
+	const data = text ? parseJson(text) : void 0;
+	if (!response.ok) {
+		const error = data;
+		throw new BunnyError(response.status, error?.ErrorKey, `${method} ${path} answered ${response.status}: ${error?.Message ?? text}`);
+	}
+	return data;
+};
+const parseJson = (text) => {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+};
+/**
+* Lists every item of a bunny.net list. Some lists answer a plain array, others
+* a page with `Items` and `HasMoreItems`, depending on the endpoint and query.
+*/
+const requestList = async (path, search) => {
+	const items = [];
+	for (let page = 1;; page++) {
+		const result = await request("GET", path, { search: {
+			...search,
+			page: String(page),
+			perPage: "1000"
+		} });
+		if (Array.isArray(result)) return result;
+		items.push(...result.Items);
+		if (!result.HasMoreItems) return items;
+	}
+};
+// shared/bunny/pull-zone.ts
+const getPullZone = async ({ name }) => {
+	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+};
+const getPullZoneById = ({ id }) => request("GET", posix.join("pullzone", String(id)));
+const listPullZones = ({ search }) => requestList("pullzone", { search });
+const deletePullZone = ({ id }) => request("DELETE", posix.join("pullzone", String(id)));
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
+const deleteStorageZone = ({ id }) => request("DELETE", posix.join("storagezone", String(id)));
 // shared/github/deployments.ts
 const octokit = () => getOctokit(getInput("github_token", { required: true }));
 /**
@@ -35921,15 +35929,17 @@ const listDeployments = async ({ environment } = {}) => {
 		...context.repo,
 		...environment && { environment },
 		per_page: 100
-	})).map((deployment) => ({
-		id: deployment.id,
-		sha: deployment.sha,
-		branch: deployment.payload.branch,
-		release: deployment.payload.release
-	}));
+	})).map(toDeployment);
 };
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const MAX_NAME = 60;
 /**
 * The site and its owner, such as astro-adapter-bunny-voorhoede. The site is
 * the `site` input, or the repository's name; the owner always follows, so two
@@ -35945,18 +35955,48 @@ const siteName = () => {
 const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(name);
 /** Whether a resource belongs to this site: a release or a branch pull zone. */
 const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
-// shared/bunny/pull-zone.ts
-const getPullZone = async ({ name }) => {
-	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+/**
+* The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
+*/
+const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
 };
-const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
-const listPullZones = ({ search }) => requestList("pullzone", { search });
-const deletePullZone = ({ id }) => request$1("DELETE", posix.join("pullzone", String(id)));
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
+	const site = siteName();
+	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
+};
+// shared/github/refs.ts
+/**
+* The repository's branches and tags, each named as `branchName` names the
+* ref of a run: a branch by its name, a tag as `refs/tags/<name>`.
+*/
+const listRefNames = async () => {
+	const client = getOctokit(getInput("github_token", { required: true }));
+	const list = (ref) => client.paginate(client.rest.git.listMatchingRefs, {
+		...context.repo,
+		ref,
+		per_page: 100
+	});
+	const [heads, tags] = await Promise.all([list("heads"), list("tags")]);
+	return /* @__PURE__ */ new Set([...heads.map(({ ref }) => ref.replace("refs/heads/", "")), ...tags.map(({ ref }) => ref)]);
+};
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
 	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
 };
-const deleteScript = ({ id }) => request$1("DELETE", posix.join("compute/script", String(id)), { search: { deleteLinkedPullZones: "false" } });
+const deleteScript = ({ id }) => request("DELETE", posix.join("compute/script", String(id)), { search: { deleteLinkedPullZones: "false" } });
 // shared/releases/is-served.ts
 /**
 * Whether a branch pull zone of the site points at this storage zone. A
@@ -35994,11 +36034,31 @@ try {
 	const minAgeHours = Number(getInput("min_age_hours"));
 	if (!Number.isFinite(minAgeHours) || minAgeHours < 0) throw new Error(`min_age_hours has to be a number of 0 or more, got "${getInput("min_age_hours")}".`);
 	const dryRun = getBooleanInput("dry_run");
-	const [zones, deployments] = await Promise.all([listStorageZones({ search: siteName() }), listDeployments()]);
-	const deployed = new Set(deployments.map((deployment) => deployment.release));
+	const [zones, pullZones, deployments, refs] = await Promise.all([
+		listStorageZones({ search: siteName() }),
+		listPullZones({ search: siteName() }),
+		listDeployments(),
+		listRefNames()
+	]);
+	const production = context.payload.repository?.default_branch;
+	if (!production || !refs.has(production)) throw new Error("GitHub's list of branches does not have the default branch, so nothing was deleted.");
+	const releases = zones.filter((zone) => isReleaseName(zone.Name));
+	const held = new Set([...refs].flatMap((ref) => [branchPullZoneName(ref), uniqueBranchPullZoneName(ref)]));
+	const releaseIds = new Set(releases.map((zone) => zone.Id));
+	for (const pullZone of pullZones) {
+		if (!isSiteResource(pullZone.Name) || isReleaseName(pullZone.Name) || held.has(pullZone.Name)) continue;
+		if (!releaseIds.has(pullZone.StorageZoneId)) continue;
+		if (dryRun) {
+			info(`Would delete pull zone ${pullZone.Name}: no branch or tag maps to it`);
+			continue;
+		}
+		await deletePullZone({ id: pullZone.Id });
+		info(`Deleted pull zone ${pullZone.Name}: no branch or tag maps to it`);
+	}
+	const deployed = new Set(deployments.filter((deployment) => !deployment.branch || refs.has(deployment.branch)).map((deployment) => deployment.release));
 	const cutoff = Date.now() - minAgeHours * 60 * 60 * 1e3;
-	for (const zone of zones) {
-		if (!isReleaseName(zone.Name) || deployed.has(zone.Name)) continue;
+	for (const zone of releases) {
+		if (deployed.has(zone.Name)) continue;
 		const modified = new Date(/Z|[+-]\d\d:\d\d$/.test(zone.DateModified) ? zone.DateModified : `${zone.DateModified}Z`);
 		if (Number.isNaN(modified.getTime()) || modified.getTime() > cutoff) continue;
 		if (dryRun) {

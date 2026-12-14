@@ -1,6 +1,6 @@
 name: Clean up orphaned bunny.net releases
 author: Voorhoede
-description: Deletes releases on bunny.net that no GitHub deployment refers to
+description: Deletes what a deploy or a branch left behind on bunny.net, releases no GitHub deployment refers to and the pull zone and releases of a branch that is gone
 
 inputs:
   bunny_api_key:
@@ -16,7 +16,7 @@ inputs:
     description: List what would be deleted without deleting it
     default: "false"
   github_token:
-    description: Reads the repository's deployments
+    description: Reads the repository's deployments, branches and tags
     default: ${{ github.token }}
 
 runs:
