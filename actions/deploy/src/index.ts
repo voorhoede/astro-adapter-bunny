@@ -5,7 +5,7 @@ import { configurePullZone, createPullZone, getPullZone } from "../../shared/bun
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { branchName, branchPullZoneName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
-import { otherBranchOnPullZone } from "../../shared/github/pull-zone-owner.ts";
+import { otherBranchOnPullZone } from "../../shared/releases/pull-zone-holder.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
 import { releaseRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";

@@ -35921,13 +35921,14 @@ const listDeployments = async ({ environment } = {}) => {
 		...context.repo,
 		...environment && { environment },
 		per_page: 100
-	})).map((deployment) => ({
-		id: deployment.id,
-		sha: deployment.sha,
-		branch: deployment.payload.branch,
-		release: deployment.payload.release
-	}));
+	})).map(toDeployment);
 };
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 /**

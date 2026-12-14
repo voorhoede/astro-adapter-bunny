@@ -2,7 +2,7 @@ import { getInput, info, setFailed } from "@actions/core";
 import { deletePullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { deployedReleases, isProductionBranch } from "../../shared/github/deployments.ts";
 import { branchName, branchPullZoneName } from "../../shared/github/names.ts";
-import { otherBranchOnPullZone } from "../../shared/github/pull-zone-owner.ts";
+import { otherBranchOnPullZone } from "../../shared/releases/pull-zone-holder.ts";
 import { deleteReleases } from "../../shared/releases/delete-releases.ts";
 
 try {

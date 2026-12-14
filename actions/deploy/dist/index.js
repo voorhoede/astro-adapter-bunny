@@ -16677,21 +16677,36 @@ const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "ed
 * a header never goes missing in between; the actions' rules the build no
 * longer has are deleted. A rule without the prefix belongs to the site owner,
 * and a read-only rule cannot change. bunny.net takes one rule per request.
+*
+* bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
+* and refuses a new rule whose index another rule has, also one deleted
+* seconds before. So the rules are numbered here, in the order of the index
+* they came with, after the highest index on the pull zone: no request can
+* then ask for an index that is taken, in whatever order they arrive.
+*
+* The deletes are apart, to send one at a time after `updates`: a delete that
+* ran next to another request undid it or was undone by it (measured on
+* 2026-12-14: rules deleted with 204 were back, and new rules were gone).
 */
 const edgeRuleChanges = async ({ pullZoneId, rules }) => {
-	const ours = (await request$1("GET", posix.join("pullzone", String(pullZoneId)))).EdgeRules.filter((rule) => rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly);
+	const pullZone = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
+	const ours = /* @__PURE__ */ new Map();
+	for (const rule of pullZone.EdgeRules) if (rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly) ours.set(rule.Description, rule);
+	const highest = Math.max(0, ...pullZone.EdgeRules.map((rule) => rule.OrderIndex ?? 0));
 	const wanted = new Set(rules.map((rule) => rule.Description));
-	return [...rules.map((rule) => async () => {
-		const existing = ours.find((current) => current.Description === rule.Description);
-		let body = rule;
-		if (existing) body = {
-			...rule,
-			Guid: existing.Guid
-		};
-		await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
-	}), ...ours.filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
-		await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
-	})];
+	return {
+		updates: rules.toSorted((a, b) => (a.OrderIndex ?? 0) - (b.OrderIndex ?? 0)).map((rule, index) => async () => {
+			const body = {
+				...rule,
+				OrderIndex: highest + index + 1,
+				Guid: ours.get(rule.Description)?.Guid
+			};
+			await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
+		}),
+		deletes: [...ours.values()].filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
+			await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
+		})
+	};
 };
 /**
 * The actions' rules on a pull zone, without the fields bunny.net adds, so a
@@ -16724,6 +16739,7 @@ const readEdgeRules = async ({ pullZoneId }) => {
 const getPullZone = async ({ name }) => {
 	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
 };
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
 const listPullZones = ({ search }) => requestList("pullzone", { search });
 const createPullZone = ({ name, storageZoneId }) => request$1("POST", "pullzone", { body: {
 	Name: name,
@@ -16764,8 +16780,9 @@ const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, set
 			Hostname: hostname.hostname,
 			ForceSSL: true
 		} }),
-		...ruleChanges.map((change) => change())
+		...ruleChanges.updates.map((update) => update())
 	]);
+	for (const remove of ruleChanges.deletes) await remove();
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {
@@ -16812,6 +16829,7 @@ const updateScriptValues = async ({ id, variables, secrets }) => {
 const getStorageZone = async ({ name }) => {
 	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
 };
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
 const listStorageZones = ({ search }) => requestList("storagezone", { search });
 const createStorageZone = (zone) => request$1("POST", "storagezone", { body: zone });
 const updateStorageZone = ({ id, ...settings }) => request$1("POST", posix.join("storagezone", String(id)), { body: settings });
@@ -36180,36 +36198,69 @@ const pullZoneUrl = (name) => {
 };
 // shared/github/deployments.ts
 const octokit = () => getOctokit(getInput("github_token", { required: true }));
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
 /**
-* The repository's deployments, newest first, optionally of one environment.
-* Each records the commit as `sha`, and its branch and release in `payload`.
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
 */
-const listDeployments = async ({ environment } = {}) => {
+const findDeployment = async (matches) => {
 	const client = octokit();
-	return (await client.paginate(client.rest.repos.listDeployments, {
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
 		...context.repo,
-		...environment && { environment },
 		per_page: 100
-	})).map((deployment) => ({
-		id: deployment.id,
-		sha: deployment.sha,
-		branch: deployment.payload.branch,
-		release: deployment.payload.release
-	}));
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
 };
-// shared/github/pull-zone-owner.ts
+// shared/releases/pull-zone-holder.ts
 /**
 * The other branch that holds the pull zone a branch maps to, if there is one.
 * A pull zone's name takes lowercase letters, digits and hyphens, so
 * `feat/a-b` and `feat/a_b`, or `Main` and `main`, map to the same pull zone:
 * a deploy of the second would replace the first's site, and its teardown
-* would delete it. bunny.net does not record which branch a pull zone is for;
-* the repository's deployments do, in every environment. The default branch
-* holds production's pull zone also before it has a deployment.
+* would delete it.
+*
+* bunny.net does not record which branch a pull zone is for, so the holder is
+* the branch of the deployment that names the release the pull zone serves
+* now. Only one branch can be that, so two branches never hold each other
+* off, and a branch that is gone holds nothing once its pull zone is. The
+* default branch holds production's pull zone also before it has a deployment.
+* A release without a deployment, such as of a deploy that stopped before
+* recording one, is nobody's.
 */
 const otherBranchOnPullZone = async (branch) => {
 	const name = branchPullZoneName(branch);
-	return [context.payload.repository?.default_branch, ...(await listDeployments()).map((deployment) => deployment.branch)].find((other) => other !== void 0 && other !== branch && branchPullZoneName(other) === name);
+	const production = context.payload.repository?.default_branch;
+	if (production && production !== branch && branchPullZoneName(production) === name) return production;
+	const release = await servedRelease({ name });
+	if (!release) return;
+	const deployment = await findDeployment((other) => other.release === release);
+	if (!deployment?.branch || deployment.branch === branch) return;
+	return deployment.branch;
+};
+/** The release a pull zone serves, which is its storage zone's name; undefined without a pull zone or its storage zone. */
+const servedRelease = async ({ name }) => {
+	const listed = await getPullZone({ name });
+	if (!listed) return;
+	const pullZone = await getPullZoneById({ id: listed.Id });
+	try {
+		return (await getStorageZoneById({ id: pullZone.StorageZoneId })).Name;
+	} catch (error) {
+		if (error instanceof BunnyError && error.status === 404) return;
+		throw error;
+	}
 };
 // shared/releases/release-file.ts
 /**
@@ -36290,8 +36341,9 @@ const poll = async ({ url, deadline }, accept) => {
 // shared/releases/switch-pull-zone.ts
 /**
 * Points a branch pull zone at a release, making it on the branch's first
-* deploy, then purges it and waits until it answers with the release. When it
-* does not, it points the pull zone back at the release it served before and
+* deploy, then purges it and waits until it answers with the release. When a
+* call of the switch fails or the pull zone does not answer with the release,
+* it points the pull zone back at the release and rules it served before and
 * fails, so a branch never stays on a release that was not confirmed.
 */
 const switchPullZone = async ({ name, release, storageZoneId, scriptId, rules, settings }) => {
@@ -36308,23 +36360,23 @@ const switchPullZone = async ({ name, release, storageZoneId, scriptId, rules, s
 		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
 	};
 	const url = pullZoneUrl(name);
-	await configurePullZone({
-		id: pullZone.Id,
-		name,
-		storageZoneId,
-		scriptId,
-		rules,
-		settings
-	});
-	await purgePullZone({ id: pullZone.Id });
 	try {
+		await configurePullZone({
+			id: pullZone.Id,
+			name,
+			storageZoneId,
+			scriptId,
+			rules,
+			settings
+		});
+		await purgePullZone({ id: pullZone.Id });
 		await waitForRelease({
 			url,
 			release
 		});
 	} catch (error) {
 		if (!previous) throw error;
-		warning(`${url.href} did not answer with the new release, so it goes back to the one it served before.`);
+		warning(`${url.href} did not switch to the new release, so it goes back to the one it served before.`);
 		await configurePullZone({
 			id: pullZone.Id,
 			name,

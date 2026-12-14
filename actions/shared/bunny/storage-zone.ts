@@ -7,6 +7,9 @@ export const getStorageZone = async ({ name }: { name: string }) => {
   return zones.find((zone) => zone.Name === name);
 };
 
+export const getStorageZoneById = ({ id }: { id: number }) =>
+  request<StorageZoneResponse>("GET", posix.join("storagezone", String(id)));
+
 export const listStorageZones = ({ search }: { search: string }) =>
   requestList<StorageZoneResponse>("storagezone", { search });
 
