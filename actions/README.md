@@ -37,6 +37,22 @@ Complete workflows are in the recipes:
 
 The inputs and outputs of each action are in its `action.yml`.
 
+## API key
+
+`bunny_api_key` takes the account's API key, which reaches everything in the account, or a scoped API key, which reaches only what it is given. bunny.net has scoped keys since 2026-12-03, under Account > Scoped API keys in its dashboard. The actions need these permissions, each for all resources:
+
+| Product | Permissions |
+| --- | --- |
+| CDN Pull Zones | Read, Create, Update, Delete |
+| Storage Zones | Read, Create, Update, Delete |
+| Edge Scripts | Read, Create, Update, Delete |
+
+Edge rules and purging fall under Update of pull zones. A site without a script needs only Read of Edge Scripts, which a clean-up and a teardown use to look for a release's script.
+
+Such a key no longer reaches DNS, Stream, billing or the account's settings. It still reaches every pull zone, storage zone and Edge Script of the account, also another site's: every build makes new ones, and making and listing always count for a whole product, so the key cannot be limited to chosen resources. An allowlist of IP addresses does not fit GitHub's hosted runners, whose addresses are many and change.
+
+Give the key an expiry and put a new one in the repository's secret before that date. A scoped key cannot be changed: make a new one and delete the old.
+
 ## Secrets and variables
 
 Script secrets and variables go in as `secrets` and `variables`, one `NAME=value` per line. Every release has its own script, so each deploy sets them all. A rollback brings back the values of the release's own deploy, unless it gets `secrets` and `variables` too: then they replace those, such as a token rotated since. The deploy fails before it makes anything when the build's `astro:env` schema has a required secret that `secrets` does not set.

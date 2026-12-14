@@ -67,6 +67,12 @@ A branch pull zone outlives its branch when the teardown does not run or fails, 
 
 Several pull zones can point at the same release. Measured on bunny.net on 2026-11-23: one middleware script served two pull zones at once, each from its own storage zone, and the script's `LinkedPullZones` listed both.
 
+## API key
+
+The tool calls bunny.net's API for pull zones, storage zones and Edge Scripts, and nothing else of the account, so a scoped API key with Read, Create, Update and Delete on those three products is enough. It cannot be limited to chosen resources, since every release is made of new ones, and a scoped key that makes or lists resources counts for the whole product.
+
+Measured on bunny.net on 2026-12-14, with a scoped key that had those twelve permissions for all resources: a deploy of a site with a script, a second deploy, a rollback that set a secret, a clean-up, the clean-up of orphans and a teardown all passed and left nothing. That covers the calls bunny.net's documentation names no permission for: reading one pull zone, Force SSL, and a script's code. The storage zone's password came back as for the account key, so the upload worked. The key was refused on DNS zones, billing, video libraries and statistics with 403, and on the scoped keys themselves with 401. A key without the Edge Script permissions deployed a site without a script, and failed in the teardown on listing scripts with 403, after the pull zones were deleted. A deleted key was refused at once with 401.
+
 ## Release steps
 
 1. **Build** the site.
