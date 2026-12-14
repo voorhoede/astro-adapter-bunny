@@ -8,8 +8,9 @@ import { waitForRelease } from "./wait-for-release.ts";
 
 /**
  * Points a branch pull zone at a release, making it on the branch's first
- * deploy, then purges it and waits until it answers with the release. When it
- * does not, it points the pull zone back at the release it served before and
+ * deploy, then purges it and waits until it answers with the release. When a
+ * call of the switch fails or the pull zone does not answer with the release,
+ * it points the pull zone back at the release and rules it served before and
  * fails, so a branch never stays on a release that was not confirmed.
  */
 export const switchPullZone = async ({
@@ -44,16 +45,17 @@ export const switchPullZone = async ({
   }
 
   const url = pullZoneUrl(name);
-  await configurePullZone({ id: pullZone.Id, name, storageZoneId, scriptId, rules, settings });
-  await purgePullZone({ id: pullZone.Id });
 
   try {
+    // A call of the switch can fail after others of it landed, such as a rule after the storage zone, so this is inside too.
+    await configurePullZone({ id: pullZone.Id, name, storageZoneId, scriptId, rules, settings });
+    await purgePullZone({ id: pullZone.Id });
     await waitForRelease({ url, release });
   } catch (error) {
     if (!previous) {
       throw error;
     }
-    warning(`${url.href} did not answer with the new release, so it goes back to the one it served before.`);
+    warning(`${url.href} did not switch to the new release, so it goes back to the one it served before.`);
     await configurePullZone({ id: pullZone.Id, name, ...previous, settings });
     await purgePullZone({ id: pullZone.Id });
     info(`${name} serves its previous release again`);
