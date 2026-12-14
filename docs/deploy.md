@@ -87,7 +87,7 @@ Measured on bunny.net on 2026-11-20: a new storage zone on the Edge tier in DE a
 
 ## Switching a pull zone
 
-Switching a pull zone to a release is one `POST /pullzone/{id}` that sets `OriginType: 2`, `StorageZoneId` and `MiddlewareScriptId` together, then a purge of that pull zone, then the redirect and header rules of the release (see below). The tool then checks the pull zone until it answers with the new release.
+Switching a pull zone to a release is one `POST /pullzone/{id}` that sets `OriginType: 2`, `StorageZoneId` and `MiddlewareScriptId` together, sent at the same moment as the redirect and header rules of the release (see below). Then the rules the release no longer has are deleted, one at a time, and the pull zone is purged. The tool then checks the pull zone until it answers with the new release.
 
 Measured on bunny.net on 2026-11-23, with every request reaching edge servers in DE:
 
@@ -95,7 +95,7 @@ Measured on bunny.net on 2026-11-23, with every request reaching edge servers in
 - Without a purge, the edge did not follow the change predictably. Once the script changed after 33 s while the storage zone was still the old one after 12 minutes. Once neither changed in 120 s. Requests had unique query strings, so no cached file was involved.
 - With all three fields in one call and a purge after it, seven switches never answered a script with another release's storage zone, polled from six threads every 100 ms (about 4,500 requests). The new pair answered 2 to 7 s after the call, and old and new pairs overlapped across edge servers for at most 0.5 s.
 
-Untested: switching from other regions, and switching a pull zone without a script, as a static site has.
+Untested: switching from other regions. A pull zone without a script, as a static site has, switched the same way: 30 switches on 2026-12-14, see below.
 
 The redirect and header rules belong to the pull zone, not to the release, and bunny.net takes one rule per request and none in the pull zone's own call. So send the switch and every rule request at the same time, then purge. Measured on bunny.net on 2026-11-30, polling a page and its header every 100 ms: with the rules sent one after another, a page of the new release got the old release's header for 4.8 s in one switch of three; with everything sent at once, for 4.3 s in one switch of eight, and not at all in the other seven. The rest is how fast bunny.net spreads a change over its edge. Until it has, a prerendered page can get the Content-Security-Policy of the other release, which blocks its inline scripts and styles until the visitor reloads.
 

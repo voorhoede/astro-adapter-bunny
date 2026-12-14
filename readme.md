@@ -35,7 +35,7 @@ adapter: bunny({ imageService: 'passthrough' }),
 
 ## Deploy
 
-The adapter only builds. The [GitHub Actions in this repository](actions/README.md) deploy the build to bunny.net: every commit becomes a release with its own URL, and each branch has a URL that moves to its newest release. They record each deploy in GitHub's Deployments, clean up old releases, tear down a branch and roll back.
+The adapter only builds. The [GitHub Actions in this repository](actions/README.md) deploy the build to bunny.net: every build becomes a release with its own URL, and each branch has a URL that moves to its newest release. They record each deploy in GitHub's Deployments, clean up old releases, tear down a branch and roll back.
 
 ```yaml
 - run: npm run build

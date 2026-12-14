@@ -20,7 +20,7 @@ Columns for prior art: **Astro** is the official adapters (Node, Vercel, Netlify
 | Dynamic and catch-all routes | ✅ | | all | yes | yes | yes |
 | Prerendered pages, `build.format: 'directory'` | ✅ | | all | yes | yes | yes |
 | `build.format: 'file'` | ✅ | The script rewrites a request for a prerendered page to its `.html` file, so `/about` and `/about/` serve `about.html`. | Node; Vercel forces directory | yes | yes | only with file list |
-| Fully static site | ✅ | Builds `dist/client` only, no script; with `server:defer` it still gets one. Served live by a pull zone on the storage zone, with `Custom404FilePath: /404.html` and two edge rules for `Cache-Control`. | all | yes | yes | yes |
+| Fully static site | ✅ | Builds `dist/client` only, no script; with `server:defer` it still gets one. Served live by a pull zone on the storage zone, with `Custom404FilePath: /404.html`, the pull zone's own cache settings and one edge rule for `Cache-Control` on the hashed assets. | all | yes | yes | yes |
 | `public/` files and `/_astro/*` | ✅ | `/_astro/*` gets one year immutable. | all | yes | yes | yes |
 | Files without extension (`/CNAME`) | ✅ | Served as stored, with `directory`, `file` and `preserve`. | Node yes | yes, with file list | no | yes, with file list |
 | Files written after the build (sitemap, service worker) | ✅ | GET and HEAD try storage first, so a file wins over an on-demand route: `/docs/late.txt` served the file, not `docs/[...path]`. | n/a | breaks with file list | yes, storage first | breaks with file list |
