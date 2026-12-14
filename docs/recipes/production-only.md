@@ -58,6 +58,8 @@ jobs:
           commits_to_keep: 3
 ```
 
+`BUNNY_API_KEY` can be a scoped API key with only the permissions the actions need; see [API key](../../actions/README.md#api-key).
+
 The site answers at `https://main-{repository}-{owner}.b-cdn.net/`, and each release keeps its own URL, `https://{release}-{repository}-{owner}.b-cdn.net/`, until the clean-up deletes it. Every run is a release of its own, also a rerun of the same commit, such as for changed content, so a rollback can go back to the content before it. A custom domain goes on the `main` pull zone in bunny.net's dashboard; the deploy leaves hostnames alone.
 
 Set Astro's `site` to the production domain in `astro.config.ts`, so canonical URLs and the sitemap point at it.
