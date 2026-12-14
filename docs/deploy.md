@@ -192,6 +192,8 @@ Where two rules set the same header on one URL, the rule with the higher `OrderI
 
 Measured on bunny.net on 2026-11-27: two rules on one URL, created in both orders and with both `OrderIndex` values; and a build whose `_headers` has `/*` with a `frame-ancestors` policy and 21 pages with their own: every page got its own policy, every other file `frame-ancestors`, and an on-demand page kept its own. On a pull zone created moments before, the rules and the script answered about 20 seconds after the release file did.
 
+Measured on bunny.net on 2026-12-14: number the rules from 1. A rule sent with `OrderIndex` 0 got the next free index instead, and the rule that had that index was refused with "Order index must be unique", also when the rules were sent one after another. With 14 rules numbered from 1 and sent together, all 14 landed in their own order, three times out of three, and again when updated in place.
+
 Measured on bunny.net on 2026-11-17 with `security.csp`: the edge rules made from the file set each prerendered page's own policy, two pages with different policies each got theirs, an on-demand page kept its own, and no prerendered page carried a `<meta>` policy.
 
 Limits: every distinct value takes one edge rule, from the same 50 as the redirects.

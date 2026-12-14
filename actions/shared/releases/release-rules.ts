@@ -21,7 +21,7 @@ export const releaseRules = ({ name, rules }: { name: string; rules: EdgeRule[] 
     TriggerMatchingType: 0,
     Triggers: [{ Type: 0, PatternMatches: [`${pullZoneUrl(name).origin}/*`], PatternMatchingType: 0 }],
     // After every rule of the build, so it wins over an X-Robots-Tag the site sets.
-    OrderIndex: rules.length,
+    OrderIndex: rules.length + 1,
   },
 ];
 

@@ -36176,7 +36176,7 @@ const releaseRules = ({ name, rules }) => [...rules, {
 		PatternMatches: [`${pullZoneUrl(name).origin}/*`],
 		PatternMatchingType: 0
 	}],
-	OrderIndex: rules.length
+	OrderIndex: rules.length + 1
 }];
 // shared/releases/wait-for-release.ts
 /**
@@ -36323,7 +36323,7 @@ const buildEdgeRules = ({ manifest, files }) => {
 	}
 	return rules.map((rule, index) => ({
 		...rule,
-		OrderIndex: index
+		OrderIndex: index + 1
 	}));
 };
 const read = (path) => {

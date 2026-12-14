@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.bunny/release.json` holds only the release's name, no commit or time.
 - A switch sends the pull zone's own call and every edge rule at the same time, instead of one after another.
 
+### Fixed
+- Edge rules are numbered from 1. bunny.net refuses a second rule after one numbered 0 with "Order index must be unique", which failed every deploy with more than one rule.
+
 ## [0.2.0] - 2026-11-27
 
 ### Changed
