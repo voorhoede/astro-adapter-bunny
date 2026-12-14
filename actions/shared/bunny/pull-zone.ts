@@ -83,6 +83,11 @@ export const configurePullZone = async ({
     request("POST", posix.join("pullzone", String(id), "setForceSSL"), {
       body: { Hostname: hostname.hostname, ForceSSL: true } satisfies ForceSSL,
     }),
-    ...ruleChanges.map((change) => change()),
+    ...ruleChanges.updates.map((update) => update()),
   ]);
+
+  // Rules the release no longer has, one at a time: see edgeRuleChanges.
+  for (const remove of ruleChanges.deletes) {
+    await remove();
+  }
 };

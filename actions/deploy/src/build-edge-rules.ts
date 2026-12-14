@@ -26,7 +26,7 @@ export const buildEdgeRules = ({ manifest, files }: { manifest: BuildManifest; f
   }
 
   // The order decides which header rule wins where two match; see headerRules.
-  // From 1: bunny.net gives a rule with 0 the next free index, which then clashes with the rule that has it.
+  // From 1: bunny.net takes 0 as no index. edgeRuleChanges numbers them again on the pull zone, in this order.
   return rules.map((rule, index): EdgeRule => ({ ...rule, OrderIndex: index + 1 }));
 };
 
