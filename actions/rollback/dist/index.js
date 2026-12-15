@@ -36377,9 +36377,39 @@ const servedRelease = async ({ name }) => {
 	}
 };
 // shared/releases/release-rules.ts
-const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
-/** The rules of a release's build, read back from its own pull zone, without the ones only that pull zone has. */
-const buildRules = (rules) => rules.filter((rule) => rule.Description !== NOINDEX);
+const NOINDEX = `${RULE_PREFIX}noindex on `;
+/**
+* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
+* Every b-cdn.net hostname stays out, except production's while it has no
+* hostname of its own: then it is the site's only address. With one, the
+* b-cdn.net hostname is a second address for the same pages.
+*/
+const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
+/**
+* The rules of a build, and one that keeps the pull zone's own b-cdn.net
+* hostname out of search engines. The rule matches only that hostname, so a
+* hostname of the site's own on the same pull zone stays indexable, and it
+* does nothing should it end up on another pull zone.
+*/
+const withNoindex = ({ name, rules }) => {
+	const url = pullZoneUrl(name);
+	return [...rules, {
+		Description: `${NOINDEX}${url.hostname}`,
+		Enabled: true,
+		ActionType: 5,
+		ActionParameter1: "X-Robots-Tag",
+		ActionParameter2: "noindex",
+		TriggerMatchingType: 0,
+		Triggers: [{
+			Type: 0,
+			PatternMatches: [`${url.origin}/*`],
+			PatternMatchingType: 0
+		}],
+		OrderIndex: rules.length + 1
+	}];
+};
+/** The rules of a release's build, read back from its own pull zone, without the one for that pull zone's hostname. */
+const buildRules = (rules) => rules.filter((rule) => !rule.Description.startsWith(NOINDEX));
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
@@ -36428,12 +36458,14 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, then purges it and waits until it answers with the release. When a
+* Points a branch pull zone at a release, with the release's rules and, unless
+* its b-cdn.net hostname may be indexed, the rule that keeps it out of search
+* engines, then purges it and waits until it answers with the release. When a
 * call of the switch fails or the pull zone does not answer with the release,
 * it points the pull zone back at the release and rules it served before and
 * fails, so a branch never stays on a release that was not confirmed.
 */
-const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings }) => {
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings, production }) => {
 	const name = pullZone.Name;
 	let previous;
 	if (pullZone.StorageZoneId !== storageZoneId) previous = {
@@ -36442,13 +36474,21 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
 	};
 	const url = pullZoneUrl(name);
+	let ownRules = rules;
+	if (!isIndexable({
+		pullZone,
+		production
+	})) ownRules = withNoindex({
+		name,
+		rules
+	});
 	try {
 		await configurePullZone({
 			id: pullZone.Id,
 			name,
 			storageZoneId,
 			scriptId,
-			rules,
+			rules: ownRules,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36556,7 +36596,8 @@ try {
 		storageZoneId: storageZone.Id,
 		scriptId: script?.Id,
 		rules,
-		settings: config.pullZone
+		settings: config.pullZone,
+		production: isProductionDeployment(branch)
 	});
 	await createDeployment({
 		environment,

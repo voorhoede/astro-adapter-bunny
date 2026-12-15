@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Every `b-cdn.net` hostname answers with `X-Robots-Tag: noindex`, except production's while the site has no hostname of its own. Before, only a release's own URL did, so the URL of a pull request's branch could be indexed unless the site set the header itself. `deploy` takes `production`, which a second build of the default branch, such as a preview, sets to false.
+
 ### Fixed
 - A call to bunny.net that fails on the network is tried again where that is safe: a read or a delete always, and any call whose connection was never made. A broken connection or a 5xx failed the whole deploy before. A call that makes or changes something is not sent twice, since the first may have been carried out. An upload is tried again too.
 

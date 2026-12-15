@@ -25,6 +25,14 @@ A pull zone's name takes lowercase letters, digits and hyphens, so two branches 
 
 A deploy makes the release, checks that the release's URL answers with it, then moves the branch's pull zone and checks that one too. When the branch does not answer with the new release, the deploy moves it back to the release it had and fails. Every deploy also applies the edge rules the build needs (headers from `_headers`, and for a site without a server its redirects, trailing slash and asset caching) and the settings from `bunny.config.ts`. [`docs/deploy.md`](../docs/deploy.md) describes each step.
 
+## Search engines
+
+Every `b-cdn.net` hostname answers with `X-Robots-Tag: noindex`, except production's while the site has no hostname of its own: then it is the site's only address. So a release's own URL and the URL of every other branch stay out of search engines, and so does production's `b-cdn.net` URL from the first deploy after the site got its own hostname. A hostname of the site's own on a pull zone is never touched.
+
+A hostname is added to production's pull zone by hand, in bunny.net's dashboard. Start a deploy after adding it, such as a manual run of the workflow: the deploy sees the hostname and puts the header on the `b-cdn.net` hostname. Until then that URL has none.
+
+Production is the repository's default branch. A second build of that branch, such as a preview, passes `production: false` to `deploy`, as it does to `create-deployment` and `rollback`.
+
 ## Workflow
 
 The deploy reads the build, so it runs after the build in the same job, in the folder with `dist` and `.bunny/build.json`. Every workflow that runs an action with `environment` or `github_token` needs `deployments: write`; one that only runs `deploy` needs `deployments: read`.

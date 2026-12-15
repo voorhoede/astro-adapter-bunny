@@ -65,6 +65,7 @@ try {
     scriptId: script?.Id,
     rules,
     settings: config.pullZone,
+    production: isProductionDeployment(branch),
   });
 
   // The action records it itself, so the deployment has the release that runs, not the newest on the branch.

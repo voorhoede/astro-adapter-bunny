@@ -16557,6 +16557,32 @@ function getMultilineInput(name, options) {
 	return inputs.map((input) => input.trim());
 }
 /**
+* Gets the input value of the boolean type in the YAML 1.2 "core schema" specification.
+* Support boolean input list: `true | True | TRUE | false | False | FALSE` .
+* The return value is also in boolean type.
+* ref: https://yaml.org/spec/1.2/spec.html#id2804923
+*
+* @param     name     name of the input to get
+* @param     options  optional. See InputOptions.
+* @returns   boolean
+*/
+function getBooleanInput(name, options) {
+	const trueValue = [
+		"true",
+		"True",
+		"TRUE"
+	];
+	const falseValue = [
+		"false",
+		"False",
+		"FALSE"
+	];
+	const val = getInput(name, options);
+	if (trueValue.includes(val)) return true;
+	if (falseValue.includes(val)) return false;
+	throw new TypeError(`Input does not meet YAML 1.2 "Core Schema" specification: ${name}\nSupport boolean input list: \`true | True | TRUE | false | False | FALSE\``);
+}
+/**
 * Sets the value of an output.
 *
 * @param     name     name of the output to set
@@ -36181,6 +36207,45 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
+};
+/** Whether the branch is the repository's default branch, which deploys go live from. */
+const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
+/**
+* Whether a deployment goes in GitHub as production: the `production` input
+* when it is set, else whether the branch is the default branch. A second
+* build of the default branch, such as a preview, sets it to false.
+*/
+const isProductionDeployment = (branch) => {
+	if (getInput("production") === "") return isProductionBranch(branch);
+	return getBooleanInput("production");
+};
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36235,34 +36300,6 @@ const pullZoneUrl = (name) => {
 	const url = new URL("https://b-cdn.net");
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
-};
-// shared/github/deployments.ts
-const octokit = () => getOctokit(getInput("github_token", { required: true }));
-const toDeployment = (deployment) => ({
-	id: deployment.id,
-	sha: deployment.sha,
-	branch: deployment.payload.branch,
-	release: deployment.payload.release
-});
-/**
-* The newest deployment of the repository that matches, in any environment.
-* Stops reading at the first match, so a recent one costs one request.
-*/
-const findDeployment = async (matches) => {
-	const client = octokit();
-	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
-		...context.repo,
-		per_page: 100
-	});
-	try {
-		for await (const { data } of pages) {
-			const found = data.map(toDeployment).find(matches);
-			if (found) return found;
-		}
-	} catch (error) {
-		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
-		throw error;
-	}
 };
 // shared/releases/branch-pull-zone.ts
 /**
@@ -36350,27 +36387,37 @@ const uploadReleaseFile = async ({ storageZone, release }) => {
 	});
 };
 // shared/releases/release-rules.ts
-const NOINDEX = `${RULE_PREFIX}noindex on the release's own URL`;
+const NOINDEX = `${RULE_PREFIX}noindex on `;
 /**
-* The rules of a release's own pull zone: those of its build, and one that
-* keeps its own URL out of search engines, also for a release of production.
-* The rule only matches that pull zone's hostname, so it does nothing should
-* it end up on another pull zone.
+* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
+* Every b-cdn.net hostname stays out, except production's while it has no
+* hostname of its own: then it is the site's only address. With one, the
+* b-cdn.net hostname is a second address for the same pages.
 */
-const releaseRules = ({ name, rules }) => [...rules, {
-	Description: NOINDEX,
-	Enabled: true,
-	ActionType: 5,
-	ActionParameter1: "X-Robots-Tag",
-	ActionParameter2: "noindex",
-	TriggerMatchingType: 0,
-	Triggers: [{
-		Type: 0,
-		PatternMatches: [`${pullZoneUrl(name).origin}/*`],
-		PatternMatchingType: 0
-	}],
-	OrderIndex: rules.length + 1
-}];
+const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
+/**
+* The rules of a build, and one that keeps the pull zone's own b-cdn.net
+* hostname out of search engines. The rule matches only that hostname, so a
+* hostname of the site's own on the same pull zone stays indexable, and it
+* does nothing should it end up on another pull zone.
+*/
+const withNoindex = ({ name, rules }) => {
+	const url = pullZoneUrl(name);
+	return [...rules, {
+		Description: `${NOINDEX}${url.hostname}`,
+		Enabled: true,
+		ActionType: 5,
+		ActionParameter1: "X-Robots-Tag",
+		ActionParameter2: "noindex",
+		TriggerMatchingType: 0,
+		Triggers: [{
+			Type: 0,
+			PatternMatches: [`${url.origin}/*`],
+			PatternMatchingType: 0
+		}],
+		OrderIndex: rules.length + 1
+	}];
+};
 // shared/releases/wait-for-release.ts
 /**
 * Waits until a pull zone answers with a release: its release file names it.
@@ -36411,12 +36458,14 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, then purges it and waits until it answers with the release. When a
+* Points a branch pull zone at a release, with the release's rules and, unless
+* its b-cdn.net hostname may be indexed, the rule that keeps it out of search
+* engines, then purges it and waits until it answers with the release. When a
 * call of the switch fails or the pull zone does not answer with the release,
 * it points the pull zone back at the release and rules it served before and
 * fails, so a branch never stays on a release that was not confirmed.
 */
-const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings }) => {
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings, production }) => {
 	const name = pullZone.Name;
 	let previous;
 	if (pullZone.StorageZoneId !== storageZoneId) previous = {
@@ -36425,13 +36474,21 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
 	};
 	const url = pullZoneUrl(name);
+	let ownRules = rules;
+	if (!isIndexable({
+		pullZone,
+		production
+	})) ownRules = withNoindex({
+		name,
+		rules
+	});
 	try {
 		await configurePullZone({
 			id: pullZone.Id,
 			name,
 			storageZoneId,
 			scriptId,
-			rules,
+			rules: ownRules,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36772,7 +36829,7 @@ try {
 				name,
 				storageZoneId: storageZone.Id,
 				scriptId: script?.Id,
-				rules: releaseRules({
+				rules: withNoindex({
 					name,
 					rules
 				}),
@@ -36823,7 +36880,8 @@ try {
 		storageZoneId: storageZone.Id,
 		scriptId: script?.Id,
 		rules,
-		settings: config.pullZone
+		settings: config.pullZone,
+		production: isProductionDeployment(branchName())
 	});
 	info(`Branch URL: ${branchUrl.href}`);
 	setOutput("branch_url", branchUrl.href);
