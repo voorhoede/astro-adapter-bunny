@@ -120,12 +120,13 @@ Sometimes one branch is built twice, such as a production build and a build for 
         with:
           bunny_api_key: ${{ secrets.BUNNY_API_KEY }}
           site: ${{ env.BUNNY_SITE }}
+          # Every build of the default branch counts as production unless this says otherwise; only production's URL may be in search engines.
+          production: ${{ matrix.build == 'production' }}
       - uses: voorhoede/astro-adapter-bunny/actions/create-deployment@v0.3.0
         with:
           release: ${{ steps.deploy.outputs.release }}
           environment: ${{ env.ENVIRONMENT }}
           url: ${{ steps.deploy.outputs.branch_url }}
-          # Every deployment of the default branch counts as production unless this says otherwise.
           production: ${{ matrix.build == 'production' }}
 ```
 
