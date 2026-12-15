@@ -91,6 +91,20 @@ A release's zone starts empty, so no file of an earlier build is left behind. Th
 
 Measured on bunny.net on 2026-11-20: a new storage zone on the Edge tier in DE accepted its first upload after 1.3 to 4.8 s, and 30 files (116 KB) took 10 to 15 s to upload, eight at a time. On 2026-11-23, after a storage zone was deleted, creating one with the same name was refused with `storagezone.name_taken` ("currently being deleted") for the 10 minutes tried. Since every build has a name of its own, a new deploy never asks for a name that is being deleted.
 
+## Calls that fail
+
+A call to bunny.net's API can fail without bunny.net refusing it: the connection breaks, or it answers 429 or a 5xx. Try again, up to five times with a second more between tries, where sending the call twice cannot do harm:
+
+- A 429, for any call: bunny.net did not carry it out.
+- A call whose connection was never made, for any call: nothing was sent.
+- A broken connection or a 5xx, for a GET and a DELETE only. A POST or PUT may have been carried out before its answer was lost, and sending it again could make a second pull zone or edge rule, or be refused as a name that is taken.
+- A DELETE that is sent again and answers 404 counts as done: an earlier try removed it.
+- An upload to a storage zone, on any failure: writing the same file twice leaves the same file.
+
+A call that fails for good fails the deploy. Before the switch nothing changed for visitors; a switch that fails goes back to the release it had.
+
+Measured on 2026-12-15 with a stand-in for `fetch`: thirteen sequences of failures and answers gave the calls and outcomes above. On bunny.net a deploy and a teardown passed with the change, and one deploy in about sixty earlier that day had stopped on `fetch failed`.
+
 ## Switching a pull zone
 
 Switching a pull zone to a release is one `POST /pullzone/{id}` that sets `OriginType: 2`, `StorageZoneId` and `MiddlewareScriptId` together, sent at the same moment as the redirect and header rules of the release (see below). Then the rules the release no longer has are deleted, one at a time, and the pull zone is purged. The tool then checks the pull zone until it answers with the new release.

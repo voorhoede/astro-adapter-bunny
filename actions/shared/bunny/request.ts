@@ -16,6 +16,22 @@ export class BunnyError extends Error {
   }
 }
 
+const RETRIES = 5;
+
+// A GET reads and a DELETE removes, so repeating either after a failure changes nothing. A POST or PUT whose
+// connection broke may have been carried out, and going again could make a second pull zone or edge rule.
+const REPEATABLE: ReadonlySet<Method> = new Set(["GET", "DELETE"]);
+
+// The connection was never made, so nothing was sent and any call can go again.
+const NEVER_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/** Whether fetch failed before it reached the server; Node puts the reason in the error's cause, one per address tried. */
+export const wasNeverSent = (error: unknown) => {
+  const cause = (error as { cause?: { code?: string; errors?: { code?: string }[] } }).cause;
+  const codes = cause?.errors?.map((each) => each.code) ?? [cause?.code];
+  return codes.every((code) => code !== undefined && NEVER_SENT.has(code));
+};
+
 /**
  * Calls bunny.net's API with the action's `bunny_api_key`. Paths have no
  * leading slash, such as `pullzone/123`.
@@ -41,13 +57,33 @@ export const request = async <T = undefined>(
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
 
-  // bunny.net answers 429 when calls come quickly; wait and try again a few times.
-  let response = await send();
-  for (let attempt = 1; response.status === 429 && attempt <= 5; attempt++) {
-    const seconds = Number(response.headers.get("retry-after")) || attempt;
-    await response.body?.cancel();
+  // Tried again after a wait: a 429, which bunny.net answers when calls come quickly; a call that was never sent;
+  // and for a call that can be repeated, a connection that broke or a 5xx.
+  const repeatable = REPEATABLE.has(method);
+  let response: Response;
+  let attempt = 1;
+  for (; ; attempt++) {
+    let seconds = attempt;
+    try {
+      response = await send();
+      const again = response.status === 429 || (repeatable && response.status >= 500);
+      if (!again || attempt > RETRIES) {
+        break;
+      }
+      seconds = Number(response.headers.get("retry-after")) || attempt;
+      await response.body?.cancel();
+    } catch (error) {
+      if (attempt > RETRIES || !(repeatable || wasNeverSent(error))) {
+        throw error;
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-    response = await send();
+  }
+
+  // A DELETE that went out again and finds nothing: an earlier try removed it, though its answer never came.
+  if (method === "DELETE" && attempt > 1 && response.status === 404) {
+    await response.body?.cancel();
+    return undefined as T;
   }
 
   // A DELETE, or adding an edge rule, answers without a body.

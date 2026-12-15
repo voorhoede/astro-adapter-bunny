@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A call to bunny.net that fails on the network is tried again where that is safe: a read or a delete always, and any call whose connection was never made. A broken connection or a 5xx failed the whole deploy before. A call that makes or changes something is not sent twice, since the first may have been carried out. An upload is tried again too.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
