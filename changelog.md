@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Changed
 - Every `b-cdn.net` hostname answers with `X-Robots-Tag: noindex`, except production's while the site has no hostname of its own. Before, only a release's own URL did, so the URL of a pull request's branch could be indexed unless the site set the header itself. `deploy` takes `production`, which a second build of the default branch, such as a preview, sets to false.
 
@@ -60,7 +62,8 @@ The first release on npm.
 ### Changed
 - The package ships JavaScript built into `dist/`, with type declarations, instead of its TypeScript sources. Installing it needs no registry besides npmjs.org.
 
-[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/voorhoede/astro-adapter-bunny/releases/tag/v0.1.0
