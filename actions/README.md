@@ -29,6 +29,8 @@ A deploy makes the release, checks that the release's URL answers with it, then 
 
 Every `b-cdn.net` hostname answers with `X-Robots-Tag: noindex`, except production's while the site has no hostname of its own: then it is the site's only address. So a release's own URL and the URL of every other branch stay out of search engines, and so does production's `b-cdn.net` URL from the first deploy after the site got its own hostname. A hostname of the site's own on a pull zone is never touched.
 
+A hostname is added to production's pull zone by hand, in bunny.net's dashboard. Start a deploy after adding it, such as a manual run of the workflow: the deploy sees the hostname and puts the header on the `b-cdn.net` hostname. Until then that URL has none.
+
 Production is the repository's default branch. A second build of that branch, such as a preview, passes `production: false` to `deploy`, as it does to `create-deployment` and `rollback`.
 
 ## Workflow
