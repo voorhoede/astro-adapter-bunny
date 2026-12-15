@@ -18,6 +18,9 @@ inputs:
   variables:
     description: Script variables, one NAME=value per line
     default: ""
+  production:
+    description: Whether the branch is the site's production, which keeps its b-cdn.net URL in search engines until the site has a hostname of its own; defaults to whether the branch is the repository's default branch. A second build of that branch, such as a preview, sets it to false.
+    default: ""
   github_token:
     description: Reads the repository's deployments, to see which branch holds a pull zone when two branches come to the same name
     default: ${{ github.token }}

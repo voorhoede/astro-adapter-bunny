@@ -4,10 +4,11 @@ import { join, posix } from "node:path";
 import { configurePullZone, createPullZone, getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { createScript, getScript, publishScript } from "../../shared/bunny/script.ts";
 import { createStorageZone, getStorageZone, updateStorageZone } from "../../shared/bunny/storage-zone.ts";
+import { isProductionDeployment } from "../../shared/github/deployments.ts";
 import { branchName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
 import { claimBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
-import { releaseRules } from "../../shared/releases/release-rules.ts";
+import { withNoindex } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { waitForRelease } from "../../shared/releases/wait-for-release.ts";
 import { loadConfig } from "../../shared/config.ts";
@@ -76,7 +77,7 @@ try {
         name,
         storageZoneId: storageZone.Id,
         scriptId: script?.Id,
-        rules: releaseRules({ name, rules }),
+        rules: withNoindex({ name, rules }),
         settings: config.pullZone,
       });
     })(),
@@ -121,6 +122,7 @@ try {
     scriptId: script?.Id,
     rules,
     settings: config.pullZone,
+    production: isProductionDeployment(branchName()),
   });
   info(`Branch URL: ${branchUrl.href}`);
   setOutput("branch_url", branchUrl.href);

@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Every `b-cdn.net` hostname answers with `X-Robots-Tag: noindex`, except production's while the site has no hostname of its own. Before, only a release's own URL did, so the URL of a pull request's branch could be indexed unless the site set the header itself. `deploy` takes `production`, which a second build of the default branch, such as a preview, sets to false.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
