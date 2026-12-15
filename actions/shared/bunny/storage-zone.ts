@@ -40,26 +40,32 @@ export const uploadFile = async ({
   // The URL encodes spaces, # and ? in the path; a % in a file name it leaves as it is.
   url.pathname = posix.join(storageZone.Name, path);
 
-  // A new zone refused uploads for 1 to 5 s after it was made.
-  for (let attempt = 1; attempt <= 8; attempt++) {
-    const response = await fetch(url, {
-      method: "PUT",
-      headers: {
-        AccessKey: storageZone.Password,
-        "Content-Type": "application/octet-stream",
-      },
-      body,
-    });
+  // A new zone refused uploads for 1 to 5 s after it was made. A connection that broke is tried again too:
+  // writing the same file twice leaves the same file.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: "PUT",
+        headers: {
+          AccessKey: storageZone.Password,
+          "Content-Type": "application/octet-stream",
+        },
+        body,
+      });
 
-    if (response.ok) {
-      return;
+      if (response.ok) {
+        return;
+      }
+      if (attempt === 8) {
+        throw new Error(`Uploading ${path} answered ${response.status}: ${await response.text()}`);
+      }
+      await response.body?.cancel();
+    } catch (error) {
+      if (attempt === 8) {
+        throw error;
+      }
     }
 
-    if (attempt === 8) {
-      throw new Error(`Uploading ${path} answered ${response.status}: ${await response.text()}`);
-    }
-
-    await response.body?.cancel();
     await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
   }
 };

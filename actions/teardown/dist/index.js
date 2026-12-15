@@ -16529,6 +16529,21 @@ var BunnyError = class extends Error {
 		this.key = key;
 	}
 };
+const RETRIES = 5;
+const REPEATABLE = /* @__PURE__ */ new Set(["GET", "DELETE"]);
+const NEVER_SENT = /* @__PURE__ */ new Set([
+	"ECONNREFUSED",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"ENETUNREACH",
+	"EHOSTUNREACH",
+	"UND_ERR_CONNECT_TIMEOUT"
+]);
+/** Whether fetch failed before it reached the server; Node puts the reason in the error's cause, one per address tried. */
+const wasNeverSent = (error) => {
+	const cause = error.cause;
+	return (cause?.errors?.map((each) => each.code) ?? [cause?.code]).every((code) => code !== void 0 && NEVER_SENT.has(code));
+};
 /**
 * Calls bunny.net's API with the action's `bunny_api_key`. Paths have no
 * leading slash, such as `pullzone/123`.
@@ -16545,12 +16560,24 @@ const request$1 = async (method, path, { body, search } = {}) => {
 		},
 		...body !== void 0 && { body: JSON.stringify(body) }
 	});
-	let response = await send();
-	for (let attempt = 1; response.status === 429 && attempt <= 5; attempt++) {
-		const seconds = Number(response.headers.get("retry-after")) || attempt;
-		await response.body?.cancel();
+	const repeatable = REPEATABLE.has(method);
+	let response;
+	let attempt = 1;
+	for (;; attempt++) {
+		let seconds = attempt;
+		try {
+			response = await send();
+			if (!(response.status === 429 || repeatable && response.status >= 500) || attempt > RETRIES) break;
+			seconds = Number(response.headers.get("retry-after")) || attempt;
+			await response.body?.cancel();
+		} catch (error) {
+			if (attempt > RETRIES || !(repeatable || wasNeverSent(error))) throw error;
+		}
 		await new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
-		response = await send();
+	}
+	if (method === "DELETE" && attempt > 1 && response.status === 404) {
+		await response.body?.cancel();
+		return;
 	}
 	const text = await response.text();
 	const data = text ? parseJson(text) : void 0;
