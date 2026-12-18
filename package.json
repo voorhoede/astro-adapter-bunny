@@ -30,7 +30,7 @@
   "scripts": {
     "build": "rolldown -c && tsc -p tsconfig.build.json",
     "prepare": "npm run build",
-    "test": "node --test \"src/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "test": "node --test \"src/**/*.test.ts\" \"test/**/*.test.ts\" \"actions/shared/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },

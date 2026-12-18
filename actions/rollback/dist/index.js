@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import "child_process";
 import "timers";
-import { join, posix } from "node:path";
+import { posix, resolve } from "node:path";
 import { existsSync as existsSync$1 } from "node:fs";
 // \0rolldown/runtime.js
 var __create = Object.create;
@@ -36513,13 +36513,17 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 };
 // shared/config.ts
 /**
-* Reads the site's `bunny.config.ts` from the working directory, when it has
-* one, and fills in what the deploy needs: the storage zone of a new release,
-* and the pull zone settings a site may choose. A setting it leaves unset is
-* not sent, so bunny.net's own value stays.
+* Reads the site's config and fills in what the deploy needs: the storage zone
+* of a new release, and the pull zone settings a site may choose. A setting it
+* leaves unset is not sent, so bunny.net's own value stays.
+*
+* Without `path` it reads `bunny.config.ts` from the working directory, when it
+* has one. A `path` (the `config` input, relative to the working directory) must
+* exist: a site that names its config never deploys without it.
 */
-const loadConfig = async () => {
-	const file = join(process.cwd(), "bunny.config.ts");
+const loadConfig = async (path) => {
+	const file = resolve(process.cwd(), path || "bunny.config.ts");
+	if (path && !existsSync$1(file)) throw new Error(`No config at ${path} (the config input), relative to ${process.cwd()}.`);
 	let config = {};
 	if (existsSync$1(file)) config = (await import(pathToFileURL(file).href)).default ?? {};
 	return {
@@ -36574,7 +36578,7 @@ try {
 	if (!releasePullZone) throw new Error(`Release ${name} has no pull zone of its own, so its edge rules are unknown.`);
 	const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
 	const script = await getScript({ name });
-	const config = await loadConfig();
+	const config = await loadConfig(getInput("config"));
 	const secrets = parseLines(getMultilineInput("secrets"));
 	const variables = parseLines(getMultilineInput("variables"));
 	for (const value of Object.values(secrets)) setSecret(value);

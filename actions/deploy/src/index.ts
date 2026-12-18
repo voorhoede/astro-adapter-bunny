@@ -31,7 +31,7 @@ try {
   }
   checkSecrets({ manifest, secrets });
 
-  const config = await loadConfig();
+  const config = await loadConfig(getInput("config"));
   const name = releaseName();
   const clientDir = manifest.assets.dir;
   const hasScript = manifest.script !== undefined;
