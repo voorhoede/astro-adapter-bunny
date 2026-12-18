@@ -36,7 +36,7 @@ try {
   }
   const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
   const script = await getScript({ name });
-  const config = await loadConfig();
+  const config = await loadConfig(getInput("config"));
 
   // The release's script has the values of its own deploy, such as a token rotated since; these replace them before it serves again.
   const secrets = parseLines(getMultilineInput("secrets"));

@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import "child_process";
 import "timers";
 import { existsSync as existsSync$1, readFileSync as readFileSync$1 } from "node:fs";
-import { join, posix, relative, sep } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
 import { readFile, readdir } from "node:fs/promises";
 // \0rolldown/runtime.js
 var __create = Object.create;
@@ -36513,13 +36513,17 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 };
 // shared/config.ts
 /**
-* Reads the site's `bunny.config.ts` from the working directory, when it has
-* one, and fills in what the deploy needs: the storage zone of a new release,
-* and the pull zone settings a site may choose. A setting it leaves unset is
-* not sent, so bunny.net's own value stays.
+* Reads the site's config and fills in what the deploy needs: the storage zone
+* of a new release, and the pull zone settings a site may choose. A setting it
+* leaves unset is not sent, so bunny.net's own value stays.
+*
+* Without `path` it reads `bunny.config.ts` from the working directory, when it
+* has one. A `path` (the `config` input, relative to the working directory) must
+* exist: a site that names its config never deploys without it.
 */
-const loadConfig = async () => {
-	const file = join(process.cwd(), "bunny.config.ts");
+const loadConfig = async (path) => {
+	const file = resolve(process.cwd(), path || "bunny.config.ts");
+	if (path && !existsSync$1(file)) throw new Error(`No config at ${path} (the config input), relative to ${process.cwd()}.`);
 	let config = {};
 	if (existsSync$1(file)) config = (await import(pathToFileURL(file).href)).default ?? {};
 	return {
@@ -36793,7 +36797,7 @@ try {
 		manifest,
 		secrets
 	});
-	const config = await loadConfig();
+	const config = await loadConfig(getInput("config"));
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
 	const hasScript = manifest.script !== void 0;

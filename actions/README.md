@@ -67,7 +67,7 @@ Script secrets and variables go in as `secrets` and `variables`, one `NAME=value
 
 ## `bunny.config.ts`
 
-A site sets how its resources are made in `bunny.config.ts`, in its `working_directory`. The adapter exports `defineConfig` to type it; the build does not read the file, the `deploy` and `rollback` actions do.
+A site sets how its resources are made in `bunny.config.ts`, in its `working_directory`. The adapter exports `defineConfig` to type it; the build does not read the file, the `deploy` and `rollback` actions do. To keep it elsewhere, such as next to a second build's own config, pass its path to `deploy` and `rollback` as `config`, relative to `working_directory` (`config: config/mirror/bunny.config.ts`). A path given there must exist, so a moved file fails the deploy instead of falling back to the defaults.
 
 ```ts
 import { defineConfig } from "astro-adapter-bunny/config";

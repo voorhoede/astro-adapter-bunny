@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `deploy` and `rollback` take `config`: the path of the site's `bunny.config.ts`, relative to `working_directory`, for a site that keeps it elsewhere. A path given there must exist; without it, `bunny.config.ts` in the working directory is read when it exists, as before.
+
 ## [0.4.0] - 2026-12-15
 
 ### Changed
