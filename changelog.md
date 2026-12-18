@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
 ### Added
 - `deploy` and `rollback` take `config`: the path of the site's `bunny.config.ts`, relative to `working_directory`, for a site that keeps it elsewhere. A path given there must exist; without it, `bunny.config.ts` in the working directory is read when it exists, as before.
 
@@ -65,7 +67,8 @@ The first release on npm.
 ### Changed
 - The package ships JavaScript built into `dist/`, with type declarations, instead of its TypeScript sources. Installing it needs no registry besides npmjs.org.
 
-[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/voorhoede/astro-adapter-bunny/compare/v0.1.0...v0.2.0
