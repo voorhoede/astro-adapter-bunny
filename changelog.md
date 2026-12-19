@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the Edge Script sets the site's headers and answers its redirects, instead of edge rules the deploy made. bunny.net takes 50 edge rules per pull zone, and a site with a Content-Security-Policy per prerendered page went past that. The build reads `public/_headers`, `public/_redirects`, each prerendered page's policy and Astro's `redirects`, and writes them into `dist/index.js`. They now switch with the release in one call, also on a rollback.
+- **Breaking:** every site builds a script, also one without on-demand routes. That one has no Astro in it: it answers the redirects and the trailing slash redirect and gives stored files their headers, `Cache-Control` and content type. Before, such a site had no script and got this from edge rules and pull zone settings.
+- **Breaking:** `_headers` and `_redirects` are no longer in `dist/client`, so they are not uploaded or served. `.bunny/build.json` always has `script`, and `astroAdapterBunny` holds only `base`.
+- **Breaking:** `deploy` needs a build of this version, and `rollback` refuses a release without a script. A release deployed by an earlier version has its headers in edge rules that are no longer copied.
+- `_redirects` takes `source destination [status]` with `:name`, a `*` at the end of the source and `:splat`. A redirect answers 301, 302, 303, 307 or 308 as written, where an edge rule answered 301 for 307 and 308. Without a status it is 301, and 308 for a method other than GET and HEAD. The build fails on a line it cannot read.
+- The only edge rule a deploy makes is the one that keeps a `b-cdn.net` hostname out of search engines. A deploy removes the rules an earlier version made.
+- `astro preview` runs the script for every site.
+
+### Fixed
+- A page cached through the `b-cdn.net` hostname was served to the site's own hostname with `X-Robots-Tag: noindex`. Every pull zone now keeps its cache apart per hostname.
+- With `security.csp`, the 404 page for a missing path gets the policy of `/404`. It had none.
+- With a `base`, a prerendered page's policy is set on the page's path under the base.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

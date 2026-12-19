@@ -36,7 +36,7 @@ The script under Deno, with its hooks handed to the SDK's handler. `preview.ts` 
 
 The script clears the port before it sets the host, so a port in `host` stays in `Astro.url`.
 
-Only server output gets a preview entrypoint; without a script Astro serves the files itself.
+Every site gets the preview entrypoint, since every site has a script.
 
 ### Consequences
 
@@ -48,7 +48,7 @@ Only server output gets a preview entrypoint; without a script Astro serves the 
 - Good: byte ranges answer 206, as on bunny.net.
 - Bad: the stand-in gives every extension its type, where storage answers some as `application/octet-stream` and the script types them on the way out. Text types carry `; charset=UTF-8`.
 - Good: `@std/http` comes from JSR through `npm:@jsr/std__http`, which npmjs.org does not host, but the package build bundles it into `run-script.js`, so a project that installs the adapter needs no other registry.
-- Bad: a static site with a `server:defer` island gets Astro's static preview, without its script.
+- Bad: the stand-in serves `dist/client` from the root, so a site with a `base` finds no files in the preview.
 - Bad: `server.headers` and `server.allowedHosts` are ignored.
 
 ### Confirmation

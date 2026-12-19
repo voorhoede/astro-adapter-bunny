@@ -15,7 +15,7 @@ Use them as `voorhoede/astro-adapter-bunny/actions/<action>@<ref>`, where the re
 
 ## What a deploy makes
 
-A **release** is one build of one commit: a storage zone with the files, an Edge Script when the site has a server, and a pull zone of its own, all named `{release}-{site}-{owner}`, such as `3f9a1c2e-docs-voorhoede`. The release part is a hash of the workflow run, so a rebuild of the same commit, such as for changed content, is a release of its own and never changes one that is live. The name does not say which commit a release is; its deployment does. Its URL, `https://3f9a1c2e-docs-voorhoede.b-cdn.net/`, keeps answering with that build for as long as the release exists, with `X-Robots-Tag: noindex`, so search engines keep to the branch's URL and the site's own domain. GitHub's Deployments name the release in their description, and a rollback can go back to it by that name.
+A **release** is one build of one commit: a storage zone with the files, an Edge Script, and a pull zone of its own, all named `{release}-{site}-{owner}`, such as `3f9a1c2e-docs-voorhoede`. The release part is a hash of the workflow run, so a rebuild of the same commit, such as for changed content, is a release of its own and never changes one that is live. The name does not say which commit a release is; its deployment does. Its URL, `https://3f9a1c2e-docs-voorhoede.b-cdn.net/`, keeps answering with that build for as long as the release exists, with `X-Robots-Tag: noindex`, so search engines keep to the branch's URL and the site's own domain. GitHub's Deployments name the release in their description, and a rollback can go back to it by that name.
 
 Each branch has one more pull zone, `{branch}-{site}-{owner}`, which the deploy moves to the branch's newest release. Production is the branch pull zone of the repository's default branch. A pull zone name has 5 to 60 characters, so a branch too long to fit is cut and gets a short hash of its full name. A release needs room for its hash, so the site's name with its owner may have up to 51 characters.
 
@@ -23,7 +23,7 @@ A pull zone's name takes lowercase letters, digits and hyphens, so two branches 
 
 `site` defaults to the repository's name, and the owner is always added, so two repositories never share a name. A repository with several sites, or a second build of the same commits such as a preview, gives each its own `site`. GitHub shows every deployment of the default branch as production, so a preview's `create-deployment` and `rollback` also set `production: false`.
 
-A deploy makes the release, checks that the release's URL answers with it, then moves the branch's pull zone and checks that one too. When the branch does not answer with the new release, the deploy moves it back to the release it had and fails. Every deploy also applies the edge rules the build needs (headers from `_headers`, and for a site without a server its redirects, trailing slash and asset caching) and the settings from `bunny.config.ts`. [`docs/deploy.md`](../docs/deploy.md) describes each step.
+A deploy makes the release, checks that the release's URL answers with it, then moves the branch's pull zone and checks that one too. When the branch does not answer with the new release, the deploy moves it back to the release it had and fails. Every deploy also applies the settings from `bunny.config.ts`. The site's headers and redirects are in its script, so the only edge rule a deploy makes is the one for search engines. [`docs/deploy.md`](../docs/deploy.md) describes each step.
 
 ## Search engines
 
@@ -55,7 +55,7 @@ The inputs and outputs of each action are in its `action.yml`.
 | Storage Zones | Read, Create, Update, Delete |
 | Edge Scripts | Read, Create, Update, Delete |
 
-Edge rules and purging fall under Update of pull zones. A site without a script needs only Read of Edge Scripts, which a clean-up and a teardown use to look for a release's script.
+Edge rules and purging fall under Update of pull zones.
 
 Such a key no longer reaches DNS, Stream, billing or the account's settings. It still reaches every pull zone, storage zone and Edge Script of the account, also another site's: every build makes new ones, and making and listing always count for a whole product, so the key cannot be limited to chosen resources. An allowlist of IP addresses does not fit GitHub's hosted runners, whose addresses are many and change.
 

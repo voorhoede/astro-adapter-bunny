@@ -33,6 +33,28 @@ export default defineConfig({
 adapter: bunny({ imageService: 'passthrough' }),
 ```
 
+## Headers and redirects
+
+`public/_headers` and `public/_redirects` work as on other hosts. The build reads them into the Edge Script, which sets the headers and answers the redirects, on stored files and on rendered pages:
+
+```
+# public/_headers
+/*
+  X-Frame-Options: DENY
+
+/embed/*
+  ! X-Frame-Options
+```
+
+```
+# public/_redirects
+/old-page /new-page
+/blog/:slug /articles/:slug 302
+/docs/* https://docs.example.com/:splat
+```
+
+With `security.csp`, each prerendered page's policy is a response header too. The [deploy specification](docs/deploy.md#headers) has the details of both files.
+
 ## Deploy
 
 The adapter only builds. The [GitHub Actions in this repository](actions/README.md) deploy the build to bunny.net: every build becomes a release with its own URL, and each branch has a URL that moves to its newest release. They record each deploy in GitHub's Deployments, clean up old releases, tear down a branch and roll back.
