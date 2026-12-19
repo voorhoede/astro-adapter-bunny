@@ -12,8 +12,8 @@ const rulesPath = (pullZoneId: number) => posix.join("pullzone", String(pullZone
  * The requests that make the actions' rules on a pull zone match `rules`, read
  * from the pull zone now and sent later, so a switch can send them together
  * with its own call. A rule with the same description is updated in place, so
- * a header never goes missing in between; the actions' rules the build no
- * longer has are deleted. A rule without the prefix belongs to the site owner,
+ * a header never goes missing in between; the actions' rules that are no
+ * longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
  * and a read-only rule cannot change. bunny.net takes one rule per request.
  *
  * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
@@ -50,35 +50,4 @@ export const edgeRuleChanges = async ({ pullZoneId, rules }: { pullZoneId: numbe
         await request("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
       }),
   };
-};
-
-/**
- * The actions' rules on a pull zone, without the fields bunny.net adds, so a
- * rollback can give a pull zone the rules of a release's own build.
- */
-export const readEdgeRules = async ({ pullZoneId }: { pullZoneId: number }) => {
-  const pullZone = await request<PullZoneResponse>("GET", posix.join("pullzone", String(pullZoneId)));
-
-  const rules: EdgeRule[] = [];
-  for (const rule of pullZone.EdgeRules) {
-    if (!rule.Description.startsWith(RULE_PREFIX)) {
-      continue;
-    }
-    rules.push({
-      Description: rule.Description,
-      Enabled: rule.Enabled,
-      OrderIndex: rule.OrderIndex,
-      ActionType: rule.ActionType,
-      ActionParameter1: rule.ActionParameter1,
-      ActionParameter2: rule.ActionParameter2,
-      TriggerMatchingType: rule.TriggerMatchingType,
-      Triggers: rule.Triggers.map((trigger) => ({
-        Type: trigger.Type,
-        Parameter1: trigger.Parameter1,
-        PatternMatches: trigger.PatternMatches,
-        PatternMatchingType: trigger.PatternMatchingType,
-      })),
-    });
-  }
-  return rules;
 };

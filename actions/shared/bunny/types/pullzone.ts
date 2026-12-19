@@ -10,8 +10,7 @@ export type PullZoneUpdate = {
   /** 2 Storage Zone. */
   OriginType?: 2;
   StorageZoneId?: number;
-  /** Null for a static site, which has no script. */
-  MiddlewareScriptId?: number | null;
+  MiddlewareScriptId?: number;
 
   // Settings from docs/deploy.md
   EnableSmartCache?: boolean;
@@ -19,6 +18,8 @@ export type PullZoneUpdate = {
   CacheControlMaxAgeOverride?: number;
   CacheControlPublicMaxAgeOverride?: number;
   IgnoreQueryStrings?: boolean;
+  /** Keeps the cache of each hostname apart. */
+  EnableHostnameVary?: boolean;
   DisableCookies?: boolean;
   EnableCacheSlice?: boolean;
 

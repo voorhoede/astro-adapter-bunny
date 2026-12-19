@@ -16726,8 +16726,8 @@ const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "ed
 * The requests that make the actions' rules on a pull zone match `rules`, read
 * from the pull zone now and sent later, so a switch can send them together
 * with its own call. A rule with the same description is updated in place, so
-* a header never goes missing in between; the actions' rules the build no
-* longer has are deleted. A rule without the prefix belongs to the site owner,
+* a header never goes missing in between; the actions' rules that are no
+* longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
 * and a read-only rule cannot change. bunny.net takes one rule per request.
 *
 * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
@@ -16760,107 +16760,6 @@ const edgeRuleChanges = async ({ pullZoneId, rules }) => {
 		})
 	};
 };
-/**
-* The actions' rules on a pull zone, without the fields bunny.net adds, so a
-* rollback can give a pull zone the rules of a release's own build.
-*/
-const readEdgeRules = async ({ pullZoneId }) => {
-	const pullZone = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
-	const rules = [];
-	for (const rule of pullZone.EdgeRules) {
-		if (!rule.Description.startsWith("astro-adapter-bunny: ")) continue;
-		rules.push({
-			Description: rule.Description,
-			Enabled: rule.Enabled,
-			OrderIndex: rule.OrderIndex,
-			ActionType: rule.ActionType,
-			ActionParameter1: rule.ActionParameter1,
-			ActionParameter2: rule.ActionParameter2,
-			TriggerMatchingType: rule.TriggerMatchingType,
-			Triggers: rule.Triggers.map((trigger) => ({
-				Type: trigger.Type,
-				Parameter1: trigger.Parameter1,
-				PatternMatches: trigger.PatternMatches,
-				PatternMatchingType: trigger.PatternMatchingType
-			}))
-		});
-	}
-	return rules;
-};
-// shared/bunny/pull-zone.ts
-const getPullZone = async ({ name }) => {
-	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
-};
-const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
-const listPullZones = ({ search }) => requestList("pullzone", { search });
-const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", String(id), "purgeCache"));
-/**
-* Points a pull zone at a release, with the settings of docs/deploy.md and
-* the release's edge rules. Running it again is safe, so it also repairs a
-* pull zone an earlier run left halfway.
-*/
-const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, settings }) => {
-	let cache = { CacheControlMaxAgeOverride: -1 };
-	if (!scriptId) cache = {
-		CacheControlMaxAgeOverride: 2592e3,
-		CacheControlPublicMaxAgeOverride: 0
-	};
-	const ruleChanges = await edgeRuleChanges({
-		pullZoneId: id,
-		rules
-	});
-	const hostname = new URL("https://b-cdn.net");
-	hostname.hostname = `${name}.b-cdn.net`;
-	await Promise.all([
-		request$1("POST", posix.join("pullzone", String(id)), { body: {
-			...settings,
-			OriginType: 2,
-			StorageZoneId: storageZoneId,
-			MiddlewareScriptId: scriptId ?? null,
-			EnableSmartCache: false,
-			IgnoreQueryStrings: false,
-			DisableCookies: false,
-			EnableCacheSlice: false,
-			...cache
-		} }),
-		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-			Hostname: hostname.hostname,
-			ForceSSL: true
-		} }),
-		...ruleChanges.updates.map((update) => update())
-	]);
-	for (const remove of ruleChanges.deletes) await remove();
-};
-// shared/bunny/script.ts
-const getScript = async ({ name }) => {
-	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
-};
-/**
-* Sets variables and secrets on a script and publishes it with the code it
-* has, such as an earlier release's script after a secret was rotated. Values
-* it does not name stay as they are.
-*/
-const updateScriptValues = async ({ id, variables, secrets }) => {
-	const script = posix.join("compute/script", String(id));
-	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "variables"), { body: {
-			Name: name,
-			DefaultValue: value
-		} });
-	}), ...Object.entries(secrets).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "secrets"), { body: {
-			Name: name,
-			Secret: value
-		} });
-	})]);
-	await request$1("POST", posix.join(script, "publish"), { body: {} });
-};
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
 	/**
@@ -36155,6 +36054,155 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
+// shared/github/names.ts
+const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const MAX_NAME = 60;
+/**
+* The site and its owner, such as astro-adapter-bunny-voorhoede. The site is
+* the `site` input, or the repository's name; the owner always follows, so two
+* owners never share names. Every resource of it ends with this, after the
+* commit or the branch it is for.
+*/
+const siteName = () => {
+	const site = `${sanitizeName(getInput("site") || context.repo.repo)}-${sanitizeName(context.repo.owner)}`;
+	if (site.length > 51) throw new Error(`The site name ${site} is longer than 51 characters, which leaves no room for a release.`);
+	return site;
+};
+/** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
+const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
+/**
+* The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
+*/
+const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
+	const site = siteName();
+	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
+};
+/** The address bunny.net gives a pull zone. */
+const pullZoneUrl = (name) => {
+	const url = new URL("https://b-cdn.net");
+	url.hostname = `${name}.b-cdn.net`;
+	return url;
+};
+// shared/releases/release-rules.ts
+/**
+* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
+* Every b-cdn.net hostname stays out, except production's while it has no
+* hostname of its own: then it is the site's only address. With one, the
+* b-cdn.net hostname is a second address for the same pages.
+*/
+const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
+/**
+* The rule that keeps a pull zone's own b-cdn.net hostname out of search
+* engines. It is the one thing about a response the deploy decides and the
+* site's script cannot: the script does not know which pull zone serves it.
+* The rule matches only that hostname, so a hostname of the site's own on the
+* same pull zone stays indexable; configurePullZone keeps the cache of the two
+* apart.
+*/
+const noindexRule = (name) => {
+	const url = pullZoneUrl(name);
+	return {
+		Description: `${RULE_PREFIX}noindex on ${url.hostname}`,
+		Enabled: true,
+		ActionType: 5,
+		ActionParameter1: "X-Robots-Tag",
+		ActionParameter2: "noindex",
+		TriggerMatchingType: 0,
+		Triggers: [{
+			Type: 0,
+			PatternMatches: [`${url.origin}/*`],
+			PatternMatchingType: 0
+		}],
+		OrderIndex: 1
+	};
+};
+// shared/bunny/pull-zone.ts
+const getPullZone = async ({ name }) => {
+	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+};
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
+const listPullZones = ({ search }) => requestList("pullzone", { search });
+const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", String(id), "purgeCache"));
+/**
+* Points a pull zone at a release, with the settings of docs/deploy.md.
+* Running it again is safe, so it also repairs a pull zone an earlier run left
+* halfway.
+*/
+const configurePullZone = async ({ id, name, storageZoneId, scriptId, noindex, settings }) => {
+	const rules = [];
+	if (noindex) rules.push(noindexRule(name));
+	const ruleChanges = await edgeRuleChanges({
+		pullZoneId: id,
+		rules
+	});
+	const hostname = new URL("https://b-cdn.net");
+	hostname.hostname = `${name}.b-cdn.net`;
+	await Promise.all([
+		request$1("POST", posix.join("pullzone", String(id)), { body: {
+			...settings,
+			OriginType: 2,
+			StorageZoneId: storageZoneId,
+			MiddlewareScriptId: scriptId,
+			EnableSmartCache: false,
+			IgnoreQueryStrings: false,
+			DisableCookies: false,
+			EnableCacheSlice: false,
+			CacheControlMaxAgeOverride: -1,
+			EnableHostnameVary: true
+		} }),
+		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+			Hostname: hostname.hostname,
+			ForceSSL: true
+		} }),
+		...ruleChanges.updates.map((update) => update())
+	]);
+	for (const remove of ruleChanges.deletes) await remove();
+};
+// shared/bunny/script.ts
+const getScript = async ({ name }) => {
+	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
+};
+/**
+* Sets variables and secrets on a script and publishes it with the code it
+* has, such as an earlier release's script after a secret was rotated. Values
+* it does not name stay as they are.
+*/
+const updateScriptValues = async ({ id, variables, secrets }) => {
+	const script = posix.join("compute/script", String(id));
+	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "variables"), { body: {
+			Name: name,
+			DefaultValue: value
+		} });
+	}), ...Object.entries(secrets).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "secrets"), { body: {
+			Name: name,
+			Secret: value
+		} });
+	})]);
+	await request$1("POST", posix.join(script, "publish"), { body: {} });
+};
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
 // shared/github/deployments.ts
 const octokit = () => getOctokit(getInput("github_token", { required: true }));
 /**
@@ -36272,50 +36320,6 @@ const isProductionDeployment = (branch) => {
 	if (getInput("production") === "") return isProductionBranch(branch);
 	return getBooleanInput("production");
 };
-// shared/github/names.ts
-const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-const MAX_NAME = 60;
-/**
-* The site and its owner, such as astro-adapter-bunny-voorhoede. The site is
-* the `site` input, or the repository's name; the owner always follows, so two
-* owners never share names. Every resource of it ends with this, after the
-* commit or the branch it is for.
-*/
-const siteName = () => {
-	const site = `${sanitizeName(getInput("site") || context.repo.repo)}-${sanitizeName(context.repo.owner)}`;
-	if (site.length > 51) throw new Error(`The site name ${site} is longer than 51 characters, which leaves no room for a release.`);
-	return site;
-};
-/** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
-const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
-/**
-* The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit gets the name with the hash. Two branches can come
-* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
-*/
-const branchPullZoneName = (branch) => {
-	const name = `${sanitizeName(branch)}-${siteName()}`;
-	if (name.length <= MAX_NAME) return name;
-	return uniqueBranchPullZoneName(branch);
-};
-/**
-* A branch's pull zone name with a short hash of its full name, cut to fit,
-* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
-* to it: not one that starts alike and is too long, and not one whose name
-* only differs in case or punctuation.
-*/
-const uniqueBranchPullZoneName = (branch) => {
-	const site = siteName();
-	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	const room = MAX_NAME - site.length - hash.length - 2;
-	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
-};
-/** The address bunny.net gives a pull zone. */
-const pullZoneUrl = (name) => {
-	const url = new URL("https://b-cdn.net");
-	url.hostname = `${name}.b-cdn.net`;
-	return url;
-};
 // shared/releases/branch-pull-zone.ts
 /**
 * A branch's pull zone. Its name comes from the branch's, but two branches
@@ -36376,40 +36380,6 @@ const servedRelease = async ({ name }) => {
 		throw error;
 	}
 };
-// shared/releases/release-rules.ts
-const NOINDEX = `${RULE_PREFIX}noindex on `;
-/**
-* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
-* Every b-cdn.net hostname stays out, except production's while it has no
-* hostname of its own: then it is the site's only address. With one, the
-* b-cdn.net hostname is a second address for the same pages.
-*/
-const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
-/**
-* The rules of a build, and one that keeps the pull zone's own b-cdn.net
-* hostname out of search engines. The rule matches only that hostname, so a
-* hostname of the site's own on the same pull zone stays indexable, and it
-* does nothing should it end up on another pull zone.
-*/
-const withNoindex = ({ name, rules }) => {
-	const url = pullZoneUrl(name);
-	return [...rules, {
-		Description: `${NOINDEX}${url.hostname}`,
-		Enabled: true,
-		ActionType: 5,
-		ActionParameter1: "X-Robots-Tag",
-		ActionParameter2: "noindex",
-		TriggerMatchingType: 0,
-		Triggers: [{
-			Type: 0,
-			PatternMatches: [`${url.origin}/*`],
-			PatternMatchingType: 0
-		}],
-		OrderIndex: rules.length + 1
-	}];
-};
-/** The rules of a release's build, read back from its own pull zone, without the one for that pull zone's hostname. */
-const buildRules = (rules) => rules.filter((rule) => !rule.Description.startsWith(NOINDEX));
 // shared/releases/release-file.ts
 /**
 * Every release's storage zone holds this file at its root, outside the site's
@@ -36458,29 +36428,24 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, with the release's rules and, unless
-* its b-cdn.net hostname may be indexed, the rule that keeps it out of search
-* engines, then purges it and waits until it answers with the release. When a
-* call of the switch fails or the pull zone does not answer with the release,
-* it points the pull zone back at the release and rules it served before and
-* fails, so a branch never stays on a release that was not confirmed.
+* Points a branch pull zone at a release, keeps its b-cdn.net hostname out of
+* search engines unless it may be indexed, then purges it and waits until it
+* answers with the release. When a call of the switch fails or the pull zone
+* does not answer with the release, it points the pull zone back at the
+* release it served before and fails, so a branch never stays on a release
+* that was not confirmed.
 */
-const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings, production }) => {
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, settings, production }) => {
 	const name = pullZone.Name;
 	let previous;
-	if (pullZone.StorageZoneId !== storageZoneId) previous = {
+	if (pullZone.StorageZoneId !== storageZoneId && pullZone.MiddlewareScriptId) previous = {
 		storageZoneId: pullZone.StorageZoneId,
-		scriptId: pullZone.MiddlewareScriptId ?? void 0,
-		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
+		scriptId: pullZone.MiddlewareScriptId
 	};
 	const url = pullZoneUrl(name);
-	let ownRules = rules;
-	if (!isIndexable({
+	const noindex = !isIndexable({
 		pullZone,
 		production
-	})) ownRules = withNoindex({
-		name,
-		rules
 	});
 	try {
 		await configurePullZone({
@@ -36488,7 +36453,7 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 			name,
 			storageZoneId,
 			scriptId,
-			rules: ownRules,
+			noindex,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36503,6 +36468,7 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 			id: pullZone.Id,
 			name,
 			...previous,
+			noindex,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36574,23 +36540,19 @@ try {
 	});
 	const storageZone = await getStorageZone({ name });
 	if (!storageZone) throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
-	const releasePullZone = await getPullZone({ name });
-	if (!releasePullZone) throw new Error(`Release ${name} has no pull zone of its own, so its edge rules are unknown.`);
-	const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
 	const script = await getScript({ name });
+	if (!script) throw new Error(`Release ${name} has no script: it was deployed before every site got one, and cannot serve again.`);
 	const config = await loadConfig(getInput("config"));
 	const secrets = parseLines(getMultilineInput("secrets"));
 	const variables = parseLines(getMultilineInput("variables"));
 	for (const value of Object.values(secrets)) setSecret(value);
 	if (Object.keys(secrets).length + Object.keys(variables).length > 0) {
-		if (script) {
-			await updateScriptValues({
-				id: script.Id,
-				variables,
-				secrets
-			});
-			info(`Set ${Object.keys(secrets).length} secrets and ${Object.keys(variables).length} variables on ${name}`);
-		} else warning(`Release ${name} has no script, so its secrets and variables are not set.`);
+		await updateScriptValues({
+			id: script.Id,
+			variables,
+			secrets
+		});
+		info(`Set ${Object.keys(secrets).length} secrets and ${Object.keys(variables).length} variables on ${name}`);
 	}
 	const pullZone = await findBranchPullZone(branch);
 	if (!pullZone) throw new Error(`${branch} has no pull zone to move back.`);
@@ -36598,8 +36560,7 @@ try {
 		pullZone,
 		release: name,
 		storageZoneId: storageZone.Id,
-		scriptId: script?.Id,
-		rules,
+		scriptId: script.Id,
 		settings: config.pullZone,
 		production: isProductionDeployment(branch)
 	});

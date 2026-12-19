@@ -3,11 +3,8 @@ import { join, posix, relative, sep } from "node:path";
 import { uploadFile } from "../../shared/bunny/storage-zone.ts";
 import type { StorageZoneResponse } from "../../shared/bunny/types/storagezone.ts";
 
-// These two become edge rules and are not for visitors.
-const SKIP = ["_redirects", "_headers"];
-
 /** Lists a directory's files with forward slashes, which a URL needs on every platform. */
-export const listFiles = async (dir: string) => {
+const listFiles = async (dir: string) => {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   return entries
     .filter((entry) => entry.isFile())
@@ -24,7 +21,7 @@ export const uploadFiles = async ({
   dir: string;
   base: string;
 }) => {
-  const files = (await listFiles(dir)).filter((path) => !SKIP.includes(path));
+  const files = await listFiles(dir);
 
   // One by one is slow, all at once can overload the storage API.
   for (let i = 0; i < files.length; i += 8) {

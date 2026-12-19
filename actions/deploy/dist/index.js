@@ -16727,8 +16727,8 @@ const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "ed
 * The requests that make the actions' rules on a pull zone match `rules`, read
 * from the pull zone now and sent later, so a switch can send them together
 * with its own call. A rule with the same description is updated in place, so
-* a header never goes missing in between; the actions' rules the build no
-* longer has are deleted. A rule without the prefix belongs to the site owner,
+* a header never goes missing in between; the actions' rules that are no
+* longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
 * and a read-only rule cannot change. bunny.net takes one rule per request.
 *
 * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
@@ -16760,158 +16760,6 @@ const edgeRuleChanges = async ({ pullZoneId, rules }) => {
 			await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
 		})
 	};
-};
-/**
-* The actions' rules on a pull zone, without the fields bunny.net adds, so a
-* rollback can give a pull zone the rules of a release's own build.
-*/
-const readEdgeRules = async ({ pullZoneId }) => {
-	const pullZone = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
-	const rules = [];
-	for (const rule of pullZone.EdgeRules) {
-		if (!rule.Description.startsWith("astro-adapter-bunny: ")) continue;
-		rules.push({
-			Description: rule.Description,
-			Enabled: rule.Enabled,
-			OrderIndex: rule.OrderIndex,
-			ActionType: rule.ActionType,
-			ActionParameter1: rule.ActionParameter1,
-			ActionParameter2: rule.ActionParameter2,
-			TriggerMatchingType: rule.TriggerMatchingType,
-			Triggers: rule.Triggers.map((trigger) => ({
-				Type: trigger.Type,
-				Parameter1: trigger.Parameter1,
-				PatternMatches: trigger.PatternMatches,
-				PatternMatchingType: trigger.PatternMatchingType
-			}))
-		});
-	}
-	return rules;
-};
-// shared/bunny/pull-zone.ts
-const getPullZone = async ({ name }) => {
-	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
-};
-const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
-const listPullZones = ({ search }) => requestList("pullzone", { search });
-const createPullZone = ({ name, storageZoneId }) => request$1("POST", "pullzone", { body: {
-	Name: name,
-	OriginType: 2,
-	StorageZoneId: storageZoneId
-} });
-const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", String(id), "purgeCache"));
-/**
-* Points a pull zone at a release, with the settings of docs/deploy.md and
-* the release's edge rules. Running it again is safe, so it also repairs a
-* pull zone an earlier run left halfway.
-*/
-const configurePullZone = async ({ id, name, storageZoneId, scriptId, rules, settings }) => {
-	let cache = { CacheControlMaxAgeOverride: -1 };
-	if (!scriptId) cache = {
-		CacheControlMaxAgeOverride: 2592e3,
-		CacheControlPublicMaxAgeOverride: 0
-	};
-	const ruleChanges = await edgeRuleChanges({
-		pullZoneId: id,
-		rules
-	});
-	const hostname = new URL("https://b-cdn.net");
-	hostname.hostname = `${name}.b-cdn.net`;
-	await Promise.all([
-		request$1("POST", posix.join("pullzone", String(id)), { body: {
-			...settings,
-			OriginType: 2,
-			StorageZoneId: storageZoneId,
-			MiddlewareScriptId: scriptId ?? null,
-			EnableSmartCache: false,
-			IgnoreQueryStrings: false,
-			DisableCookies: false,
-			EnableCacheSlice: false,
-			...cache
-		} }),
-		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-			Hostname: hostname.hostname,
-			ForceSSL: true
-		} }),
-		...ruleChanges.updates.map((update) => update())
-	]);
-	for (const remove of ruleChanges.deletes) await remove();
-};
-// shared/bunny/script.ts
-const getScript = async ({ name }) => {
-	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
-};
-const createScript = ({ name }) => request$1("POST", "compute/script", { body: {
-	Name: name,
-	ScriptType: 2,
-	CreateLinkedPullZone: false
-} });
-/**
-* Puts the code, variables and secrets on a script, then publishes it, so they
-* go live together.
-*/
-const publishScript = async ({ id, code, variables, secrets }) => {
-	await request$1("POST", posix.join("compute/script", String(id), "code"), { body: { Code: code } });
-	await updateScriptValues({
-		id,
-		variables,
-		secrets
-	});
-};
-/**
-* Sets variables and secrets on a script and publishes it with the code it
-* has, such as an earlier release's script after a secret was rotated. Values
-* it does not name stay as they are.
-*/
-const updateScriptValues = async ({ id, variables, secrets }) => {
-	const script = posix.join("compute/script", String(id));
-	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "variables"), { body: {
-			Name: name,
-			DefaultValue: value
-		} });
-	}), ...Object.entries(secrets).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "secrets"), { body: {
-			Name: name,
-			Secret: value
-		} });
-	})]);
-	await request$1("POST", posix.join(script, "publish"), { body: {} });
-};
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
-const createStorageZone = (zone) => request$1("POST", "storagezone", { body: zone });
-const updateStorageZone = ({ id, ...settings }) => request$1("POST", posix.join("storagezone", String(id)), { body: settings });
-/**
-* Writes one file to a zone, trying again while a new zone still refuses
-* uploads. Uploads go to the zone's storage host with its password, not to
-* api.bunny.net with the API key.
-*/
-const uploadFile = async ({ storageZone, path, body }) => {
-	const url = new URL(`https://${storageZone.StorageHostname}`);
-	url.pathname = posix.join(storageZone.Name, path);
-	for (let attempt = 1;; attempt++) {
-		try {
-			const response = await fetch(url, {
-				method: "PUT",
-				headers: {
-					AccessKey: storageZone.Password,
-					"Content-Type": "application/octet-stream"
-				},
-				body
-			});
-			if (response.ok) return;
-			if (attempt === 8) throw new Error(`Uploading ${path} answered ${response.status}: ${await response.text()}`);
-			await response.body?.cancel();
-		} catch (error) {
-			if (attempt === 8) throw error;
-		}
-		await new Promise((resolve) => setTimeout(resolve, attempt * 1e3));
-	}
 };
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
@@ -36207,45 +36055,6 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
-// shared/github/deployments.ts
-const octokit = () => getOctokit(getInput("github_token", { required: true }));
-const toDeployment = (deployment) => ({
-	id: deployment.id,
-	sha: deployment.sha,
-	branch: deployment.payload.branch,
-	release: deployment.payload.release
-});
-/**
-* The newest deployment of the repository that matches, in any environment.
-* Stops reading at the first match, so a recent one costs one request.
-*/
-const findDeployment = async (matches) => {
-	const client = octokit();
-	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
-		...context.repo,
-		per_page: 100
-	});
-	try {
-		for await (const { data } of pages) {
-			const found = data.map(toDeployment).find(matches);
-			if (found) return found;
-		}
-	} catch (error) {
-		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
-		throw error;
-	}
-};
-/** Whether the branch is the repository's default branch, which deploys go live from. */
-const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
-/**
-* Whether a deployment goes in GitHub as production: the `production` input
-* when it is set, else whether the branch is the default branch. A second
-* build of the default branch, such as a preview, sets it to false.
-*/
-const isProductionDeployment = (branch) => {
-	if (getInput("production") === "") return isProductionBranch(branch);
-	return getBooleanInput("production");
-};
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36300,6 +36109,201 @@ const pullZoneUrl = (name) => {
 	const url = new URL("https://b-cdn.net");
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
+};
+// shared/releases/release-rules.ts
+/**
+* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
+* Every b-cdn.net hostname stays out, except production's while it has no
+* hostname of its own: then it is the site's only address. With one, the
+* b-cdn.net hostname is a second address for the same pages.
+*/
+const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
+/**
+* The rule that keeps a pull zone's own b-cdn.net hostname out of search
+* engines. It is the one thing about a response the deploy decides and the
+* site's script cannot: the script does not know which pull zone serves it.
+* The rule matches only that hostname, so a hostname of the site's own on the
+* same pull zone stays indexable; configurePullZone keeps the cache of the two
+* apart.
+*/
+const noindexRule = (name) => {
+	const url = pullZoneUrl(name);
+	return {
+		Description: `${RULE_PREFIX}noindex on ${url.hostname}`,
+		Enabled: true,
+		ActionType: 5,
+		ActionParameter1: "X-Robots-Tag",
+		ActionParameter2: "noindex",
+		TriggerMatchingType: 0,
+		Triggers: [{
+			Type: 0,
+			PatternMatches: [`${url.origin}/*`],
+			PatternMatchingType: 0
+		}],
+		OrderIndex: 1
+	};
+};
+// shared/bunny/pull-zone.ts
+const getPullZone = async ({ name }) => {
+	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+};
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
+const listPullZones = ({ search }) => requestList("pullzone", { search });
+const createPullZone = ({ name, storageZoneId }) => request$1("POST", "pullzone", { body: {
+	Name: name,
+	OriginType: 2,
+	StorageZoneId: storageZoneId
+} });
+const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", String(id), "purgeCache"));
+/**
+* Points a pull zone at a release, with the settings of docs/deploy.md.
+* Running it again is safe, so it also repairs a pull zone an earlier run left
+* halfway.
+*/
+const configurePullZone = async ({ id, name, storageZoneId, scriptId, noindex, settings }) => {
+	const rules = [];
+	if (noindex) rules.push(noindexRule(name));
+	const ruleChanges = await edgeRuleChanges({
+		pullZoneId: id,
+		rules
+	});
+	const hostname = new URL("https://b-cdn.net");
+	hostname.hostname = `${name}.b-cdn.net`;
+	await Promise.all([
+		request$1("POST", posix.join("pullzone", String(id)), { body: {
+			...settings,
+			OriginType: 2,
+			StorageZoneId: storageZoneId,
+			MiddlewareScriptId: scriptId,
+			EnableSmartCache: false,
+			IgnoreQueryStrings: false,
+			DisableCookies: false,
+			EnableCacheSlice: false,
+			CacheControlMaxAgeOverride: -1,
+			EnableHostnameVary: true
+		} }),
+		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+			Hostname: hostname.hostname,
+			ForceSSL: true
+		} }),
+		...ruleChanges.updates.map((update) => update())
+	]);
+	for (const remove of ruleChanges.deletes) await remove();
+};
+// shared/bunny/script.ts
+const getScript = async ({ name }) => {
+	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
+};
+const createScript = ({ name }) => request$1("POST", "compute/script", { body: {
+	Name: name,
+	ScriptType: 2,
+	CreateLinkedPullZone: false
+} });
+/**
+* Puts the code, variables and secrets on a script, then publishes it, so they
+* go live together.
+*/
+const publishScript = async ({ id, code, variables, secrets }) => {
+	await request$1("POST", posix.join("compute/script", String(id), "code"), { body: { Code: code } });
+	await updateScriptValues({
+		id,
+		variables,
+		secrets
+	});
+};
+/**
+* Sets variables and secrets on a script and publishes it with the code it
+* has, such as an earlier release's script after a secret was rotated. Values
+* it does not name stay as they are.
+*/
+const updateScriptValues = async ({ id, variables, secrets }) => {
+	const script = posix.join("compute/script", String(id));
+	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "variables"), { body: {
+			Name: name,
+			DefaultValue: value
+		} });
+	}), ...Object.entries(secrets).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "secrets"), { body: {
+			Name: name,
+			Secret: value
+		} });
+	})]);
+	await request$1("POST", posix.join(script, "publish"), { body: {} });
+};
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
+const createStorageZone = (zone) => request$1("POST", "storagezone", { body: zone });
+const updateStorageZone = ({ id, ...settings }) => request$1("POST", posix.join("storagezone", String(id)), { body: settings });
+/**
+* Writes one file to a zone, trying again while a new zone still refuses
+* uploads. Uploads go to the zone's storage host with its password, not to
+* api.bunny.net with the API key.
+*/
+const uploadFile = async ({ storageZone, path, body }) => {
+	const url = new URL(`https://${storageZone.StorageHostname}`);
+	url.pathname = posix.join(storageZone.Name, path);
+	for (let attempt = 1;; attempt++) {
+		try {
+			const response = await fetch(url, {
+				method: "PUT",
+				headers: {
+					AccessKey: storageZone.Password,
+					"Content-Type": "application/octet-stream"
+				},
+				body
+			});
+			if (response.ok) return;
+			if (attempt === 8) throw new Error(`Uploading ${path} answered ${response.status}: ${await response.text()}`);
+			await response.body?.cancel();
+		} catch (error) {
+			if (attempt === 8) throw error;
+		}
+		await new Promise((resolve) => setTimeout(resolve, attempt * 1e3));
+	}
+};
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
+};
+/** Whether the branch is the repository's default branch, which deploys go live from. */
+const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
+/**
+* Whether a deployment goes in GitHub as production: the `production` input
+* when it is set, else whether the branch is the default branch. A second
+* build of the default branch, such as a preview, sets it to false.
+*/
+const isProductionDeployment = (branch) => {
+	if (getInput("production") === "") return isProductionBranch(branch);
+	return getBooleanInput("production");
 };
 // shared/releases/branch-pull-zone.ts
 /**
@@ -36386,38 +36390,6 @@ const uploadReleaseFile = async ({ storageZone, release }) => {
 		body
 	});
 };
-// shared/releases/release-rules.ts
-const NOINDEX = `${RULE_PREFIX}noindex on `;
-/**
-* Whether a branch pull zone's b-cdn.net hostname may be in search engines.
-* Every b-cdn.net hostname stays out, except production's while it has no
-* hostname of its own: then it is the site's only address. With one, the
-* b-cdn.net hostname is a second address for the same pages.
-*/
-const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
-/**
-* The rules of a build, and one that keeps the pull zone's own b-cdn.net
-* hostname out of search engines. The rule matches only that hostname, so a
-* hostname of the site's own on the same pull zone stays indexable, and it
-* does nothing should it end up on another pull zone.
-*/
-const withNoindex = ({ name, rules }) => {
-	const url = pullZoneUrl(name);
-	return [...rules, {
-		Description: `${NOINDEX}${url.hostname}`,
-		Enabled: true,
-		ActionType: 5,
-		ActionParameter1: "X-Robots-Tag",
-		ActionParameter2: "noindex",
-		TriggerMatchingType: 0,
-		Triggers: [{
-			Type: 0,
-			PatternMatches: [`${url.origin}/*`],
-			PatternMatchingType: 0
-		}],
-		OrderIndex: rules.length + 1
-	}];
-};
 // shared/releases/wait-for-release.ts
 /**
 * Waits until a pull zone answers with a release: its release file names it.
@@ -36458,29 +36430,24 @@ const poll = async ({ url, deadline }, accept) => {
 };
 // shared/releases/switch-pull-zone.ts
 /**
-* Points a branch pull zone at a release, with the release's rules and, unless
-* its b-cdn.net hostname may be indexed, the rule that keeps it out of search
-* engines, then purges it and waits until it answers with the release. When a
-* call of the switch fails or the pull zone does not answer with the release,
-* it points the pull zone back at the release and rules it served before and
-* fails, so a branch never stays on a release that was not confirmed.
+* Points a branch pull zone at a release, keeps its b-cdn.net hostname out of
+* search engines unless it may be indexed, then purges it and waits until it
+* answers with the release. When a call of the switch fails or the pull zone
+* does not answer with the release, it points the pull zone back at the
+* release it served before and fails, so a branch never stays on a release
+* that was not confirmed.
 */
-const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rules, settings, production }) => {
+const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, settings, production }) => {
 	const name = pullZone.Name;
 	let previous;
-	if (pullZone.StorageZoneId !== storageZoneId) previous = {
+	if (pullZone.StorageZoneId !== storageZoneId && pullZone.MiddlewareScriptId) previous = {
 		storageZoneId: pullZone.StorageZoneId,
-		scriptId: pullZone.MiddlewareScriptId ?? void 0,
-		rules: await readEdgeRules({ pullZoneId: pullZone.Id })
+		scriptId: pullZone.MiddlewareScriptId
 	};
 	const url = pullZoneUrl(name);
-	let ownRules = rules;
-	if (!isIndexable({
+	const noindex = !isIndexable({
 		pullZone,
 		production
-	})) ownRules = withNoindex({
-		name,
-		rules
 	});
 	try {
 		await configurePullZone({
@@ -36488,7 +36455,7 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 			name,
 			storageZoneId,
 			scriptId,
-			rules: ownRules,
+			noindex,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36503,6 +36470,7 @@ const switchPullZone = async ({ pullZone, release, storageZoneId, scriptId, rule
 			id: pullZone.Id,
 			name,
 			...previous,
+			noindex,
 			settings
 		});
 		await purgePullZone({ id: pullZone.Id });
@@ -36551,192 +36519,6 @@ const pullZoneSettings = ({ regions, minimumTls, anonymizeIps }) => {
 	if (anonymizeIps !== void 0) settings.LoggingIPAnonymizationEnabled = anonymizeIps;
 	return settings;
 };
-// deploy/src/build-edge-rules.ts
-/**
-* The edge rules a build needs, as docs/deploy.md describes them: header
-* rules from `_headers` for every site, and for a static site also asset
-* caching, the trailing slash and the redirects from `_redirects`. A site with
-* a script answers those itself, and answers a POST with 308 where a rule
-* answers 301.
-*/
-const buildEdgeRules = ({ manifest, files }) => {
-	const { redirects, headers, base, assetsDir, trailingSlash } = manifest.astroAdapterBunny;
-	const rules = [...headerRules(read(headers))];
-	if (!manifest.script) {
-		rules.push(assetCacheRule(posix.join(base, assetsDir)));
-		if (trailingSlash === "always") rules.push(trailingSlashRule({
-			base,
-			files
-		}));
-		rules.push(...redirectRules(read(redirects)));
-	}
-	return rules.map((rule, index) => ({
-		...rule,
-		OrderIndex: index + 1
-	}));
-};
-const read = (path) => {
-	if (!path || !existsSync$1(path)) return "";
-	return readFileSync$1(path, "utf8");
-};
-const lines = (file) => file.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
-const urlTrigger = (patterns, matching) => ({
-	Type: 0,
-	PatternMatches: patterns,
-	PatternMatchingType: matching
-});
-const MAX_TRIGGERS = 5;
-const chunks = (items) => {
-	const result = [];
-	for (let i = 0; i < items.length; i += 5) result.push(items.slice(i, i + 5));
-	return result;
-};
-const anchored = (path) => {
-	return `pattern:^https?://[^/]+${path.replace(/\/$/, "").replace(/[-.+?()[\]%^$]/g, "%$&").replace(/(^|\/):\w+/g, "$1[^/]+").replace(/\*/g, ".*")}/?$`;
-};
-const assetCacheRule = (folder) => ({
-	Description: `${RULE_PREFIX}cache ${folder}`,
-	Enabled: true,
-	ActionType: 5,
-	ActionParameter1: "Cache-Control",
-	ActionParameter2: "public, max-age=31536000, immutable",
-	TriggerMatchingType: 0,
-	Triggers: [urlTrigger([`*${folder}/*`], 0)]
-});
-const trailingSlashRule = ({ base, files }) => {
-	const skip = ["pattern:^https?://.*/[^/]+%.%w+$"];
-	for (const file of files) if (!/\.[^/]+$/.test(file) && file !== "_redirects" && file !== "_headers") skip.push(anchored(posix.join(base, file)));
-	return {
-		Description: `${RULE_PREFIX}trailing slash`,
-		Enabled: true,
-		ActionType: 1,
-		ActionParameter1: "https://%{Url.Hostname}%{Url.Directory}%{Url.FileName}/",
-		ActionParameter2: "301",
-		TriggerMatchingType: 1,
-		Triggers: [urlTrigger(["pattern:^https?://[^/]+/.*[^/]$"], 0), ...chunks(skip).map((patterns) => urlTrigger(patterns, 2))]
-	};
-};
-const redirectRules = (file) => {
-	const rules = [];
-	for (const line of lines(file)) {
-		const [source, target, status = "301"] = line.split(/\s+/);
-		if (!source || !target) continue;
-		const segments = source.split("/").filter(Boolean);
-		if (segments.some((segment) => /.:|^:.*\W/.test(segment))) {
-			warning(`Redirect "${line}" has a parameter that is not a whole path segment, so it gets no edge rule.`);
-			continue;
-		}
-		rules.push({
-			Description: `${RULE_PREFIX}redirect ${source}`,
-			Enabled: true,
-			ActionType: 1,
-			ActionParameter1: redirectTarget(segments, target),
-			ActionParameter2: {
-				"308": "301",
-				"307": "302"
-			}[status] ?? status,
-			TriggerMatchingType: 0,
-			Triggers: [urlTrigger([anchored(source)], 0)]
-		});
-	}
-	return rules;
-};
-const redirectTarget = (segments, target) => {
-	if (/^https?:\/\//.test(target)) return target;
-	return `https://%{Url.Hostname}${target.replace(/:splat\b/g, () => `%{Path.${segments.indexOf("*")}-}`).replace(/:(\w+)/g, (match, name) => {
-		const index = segments.indexOf(`:${name}`);
-		if (index === -1) return match;
-		return `%{Path.${index}}`;
-	})}`;
-};
-/**
-* Per header: a rule per value and kind of path, setting the header where the
-* response from the origin has none, so a route's own header stays. Only the
-* value of `/*` goes on every URL; a value for some paths stays on those.
-*
-* Where two rules match one URL, the one with the higher OrderIndex wins
-* (measured on 2026-11-27), so the rules go from general to specific: `/*`,
-* then other wildcard paths, shortest first, then exact paths.
-*
-* A line `! Name` under a path leaves that header off the path, as Netlify's
-* and Cloudflare's `_headers` do: every rule for the header gets a trigger
-* that matches none of those paths.
-*/
-const headerRules = (file) => {
-	const byHeader = /* @__PURE__ */ new Map();
-	const detached = /* @__PURE__ */ new Map();
-	let path;
-	for (const line of lines(file)) {
-		if (line.startsWith("/")) {
-			path = line;
-			continue;
-		}
-		if (!path) continue;
-		if (line.startsWith("!")) {
-			const name = line.slice(1).trim();
-			detached.set(name, [...detached.get(name) ?? [], path]);
-			continue;
-		}
-		const colon = line.indexOf(":");
-		if (colon === -1) continue;
-		const name = line.slice(0, colon).trim();
-		const value = line.slice(colon + 1).trim();
-		const values = byHeader.get(name) ?? /* @__PURE__ */ new Map();
-		values.set(value, [...values.get(value) ?? [], path]);
-		byHeader.set(name, values);
-	}
-	const ranked = [];
-	for (const [name, values] of byHeader) {
-		const missing = {
-			Type: 2,
-			Parameter1: name,
-			PatternMatches: ["*"],
-			PatternMatchingType: 2
-		};
-		const without = chunks((detached.get(name) ?? []).map(anchored)).map((patterns) => urlTrigger(patterns, 2));
-		const rule = (description, value, triggers) => {
-			const all = [
-				missing,
-				...triggers,
-				...without
-			];
-			if (all.length > MAX_TRIGGERS) throw new Error(`The ${name} header leaves out more paths with ! than an edge rule can hold: ${all.length} triggers, ${MAX_TRIGGERS} at most.`);
-			return {
-				Description: `${RULE_PREFIX}header ${description}`,
-				Enabled: true,
-				ActionType: 5,
-				ActionParameter1: name,
-				ActionParameter2: value,
-				TriggerMatchingType: 1,
-				Triggers: all
-			};
-		};
-		[...values].forEach(([value, paths], index) => {
-			if (paths.includes("/*")) {
-				ranked.push({
-					rule: rule(name, value, []),
-					rank: 0
-				});
-				return;
-			}
-			const wildcards = paths.filter((path) => path.includes("*"));
-			const exact = paths.filter((path) => !path.includes("*"));
-			[...wildcards.map((path) => ({
-				paths: [path],
-				rank: path.length
-			})), ...chunks(exact).map((group) => ({
-				paths: group,
-				rank: Infinity
-			}))].forEach((group, part) => {
-				ranked.push({
-					rule: rule(`${name} ${index + 1}.${part + 1}`, value, [urlTrigger(group.paths.map(anchored), 0)]),
-					rank: group.rank
-				});
-			});
-		});
-	}
-	return ranked.sort((a, b) => a.rank - b.rank).map(({ rule }) => rule);
-};
 // deploy/src/check-secrets.ts
 /** Stops before anything is made on bunny.net when an astro:env secret the build requires has no value. */
 const checkSecrets = ({ manifest, secrets }) => {
@@ -36745,11 +36527,14 @@ const checkSecrets = ({ manifest, secrets }) => {
 };
 // deploy/src/manifest.ts
 const readManifest = () => {
+	let manifest;
 	try {
-		return JSON.parse(readFileSync$1(".bunny/build.json", "utf8"));
+		manifest = JSON.parse(readFileSync$1(".bunny/build.json", "utf8"));
 	} catch {
 		throw new Error("No .bunny/build.json: build the site with astro-adapter-bunny before deploying it.");
 	}
+	if (!manifest.script) throw new Error("The build has no script: build the site with this version of astro-adapter-bunny.");
+	return manifest;
 };
 // shared/parse-lines.ts
 const parseLines = (lines) => {
@@ -36762,7 +36547,6 @@ const parseLines = (lines) => {
 	return result;
 };
 // deploy/src/upload-files.ts
-const SKIP = ["_redirects", "_headers"];
 /** Lists a directory's files with forward slashes, which a URL needs on every platform. */
 const listFiles = async (dir) => {
 	return (await readdir(dir, {
@@ -36772,7 +36556,7 @@ const listFiles = async (dir) => {
 };
 /** Uploads the build's files under the site's base, eight at a time. */
 const uploadFiles = async ({ storageZone, dir, base }) => {
-	const files = (await listFiles(dir)).filter((path) => !SKIP.includes(path));
+	const files = await listFiles(dir);
 	for (let i = 0; i < files.length; i += 8) {
 		const batch = files.slice(i, i + 8);
 		await Promise.all(batch.map(async (path) => {
@@ -36800,11 +36584,6 @@ try {
 	const config = await loadConfig(getInput("config"));
 	const name = releaseName();
 	const clientDir = manifest.assets.dir;
-	const hasScript = manifest.script !== void 0;
-	const rules = buildEdgeRules({
-		manifest,
-		files: await listFiles(clientDir)
-	});
 	const [storageZone, script] = await Promise.all([(async () => {
 		const zone = await getStorageZone({ name });
 		if (zone) return zone;
@@ -36815,7 +36594,6 @@ try {
 			ReplicationRegions: config.storage.replicationRegions
 		});
 	})(), (async () => {
-		if (!hasScript) return;
 		const existing = await getScript({ name });
 		if (existing) return existing;
 		return createScript({ name });
@@ -36832,11 +36610,8 @@ try {
 				id: pullZone.Id,
 				name,
 				storageZoneId: storageZone.Id,
-				scriptId: script?.Id,
-				rules: withNoindex({
-					name,
-					rules
-				}),
+				scriptId: script.Id,
+				noindex: true,
 				settings: config.pullZone
 			});
 		})(),
@@ -36857,15 +36632,12 @@ try {
 				release: name
 			});
 		})(),
-		(async () => {
-			if (!script || !manifest.script) return;
-			await publishScript({
-				id: script.Id,
-				code: readFileSync$1(manifest.script.entry, "utf8"),
-				variables,
-				secrets
-			});
-		})()
+		publishScript({
+			id: script.Id,
+			code: readFileSync$1(manifest.script.entry, "utf8"),
+			variables,
+			secrets
+		})
 	]);
 	const releaseUrl = pullZoneUrl(name);
 	await waitForRelease({
@@ -36882,8 +36654,7 @@ try {
 		}),
 		release: name,
 		storageZoneId: storageZone.Id,
-		scriptId: script?.Id,
-		rules,
+		scriptId: script.Id,
 		settings: config.pullZone,
 		production: isProductionDeployment(branchName())
 	});
