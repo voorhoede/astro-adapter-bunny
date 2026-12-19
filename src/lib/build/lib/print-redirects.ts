@@ -1,6 +1,6 @@
 import type { AstroConfig, IntegrationResolvedRoute, RouteData } from "astro";
 
-// Each line says what Astro's own redirect answers for a GET, which the script sends for the same path. The rules follow resolveRedirectTarget and computeRedirectStatus in astro/dist/core/redirects/render.js, which Astro does not export.
+// Each line is one of Astro's own redirects in the syntax of _redirects, for the script of a site that has no Astro in it. The rules follow resolveRedirectTarget and computeRedirectStatus in astro/dist/core/redirects/render.js, which Astro does not export.
 export function printRedirects(
   routes: IntegrationResolvedRoute[],
   config: Pick<AstroConfig, "base" | "trailingSlash">,
@@ -18,11 +18,11 @@ export function printRedirects(
         : typeof redirect === "string"
           ? withParams(redirect, segments)
           : redirect.destination;
-      // Astro keeps a configured status only when the target is a route.
+      // Astro keeps a configured status only when the target is a route. Without one the method decides, as in Astro.
       const status =
-        redirectRoute && typeof redirect === "object" ? redirect.status : 301;
+        redirectRoute && typeof redirect === "object" ? ` ${redirect.status}` : "";
 
-      return [`${source} ${target} ${status}`];
+      return [`${source} ${target}${status}`];
     })
     .join("\n");
 }

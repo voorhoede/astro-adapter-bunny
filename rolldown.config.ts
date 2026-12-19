@@ -13,6 +13,7 @@ export default defineConfig({
     index: "src/index.ts",
     config: "src/lib/config/config.ts",
     script: "src/lib/runtime/script.ts",
+    "static-script": "src/lib/runtime/static-script.ts",
     preview: "src/lib/preview/preview.ts",
     "run-script": "src/lib/preview/run-script.ts",
   },

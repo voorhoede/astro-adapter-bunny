@@ -8,10 +8,7 @@ export function adapter(buildOutput: "static" | "server"): AstroAdapter {
     name: "astro-adapter-bunny",
     entrypointResolution: "auto",
     serverEntrypoint: "astro-adapter-bunny/script.js",
-    // Without a script Astro serves the files itself.
-    ...(buildOutput === "server" && {
-      previewEntrypoint: "astro-adapter-bunny/preview.js",
-    }),
+    previewEntrypoint: "astro-adapter-bunny/preview.js",
     adapterFeatures: {
       buildOutput,
       preserveBuildClientDir: true,

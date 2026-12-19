@@ -1,6 +1,6 @@
 import type { BaseApp } from "astro/app";
 import { FetchState, trailingSlash } from "astro/fetch";
-import { toVisitorRequest } from "./bunny-helpers.ts";
+import { toVisitorRequest } from "./visitor-request.ts";
 import { withRenderedCacheControl } from "./cache-control.ts";
 
 /**

@@ -8,11 +8,7 @@ import { fileURLToPath } from "node:url";
 // The shape bunny.net's CLI reads from `.bunny/build.json`; our own fields live under one key it ignores.
 export async function writeBuildManifest(
   config: AstroConfig,
-  {
-    hasServer,
-    hasRedirects,
-    hasHeaders,
-  }: { hasServer: boolean; hasRedirects: boolean; hasHeaders: boolean },
+  { hasServer }: { hasServer: boolean },
 ): Promise<void> {
   const root = fileURLToPath(config.root);
   const outDir = fileURLToPath(config.outDir);
@@ -24,12 +20,11 @@ export async function writeBuildManifest(
 
   const clientDir = fileURLToPath(config.build.client);
   const scriptFile = join(outDir, "index.js");
-  const server = hasServer && {
-    script: {
-      entry: fromRoot(scriptFile),
-      type: "middleware",
-      bytes: (await stat(scriptFile)).size,
-    },
+  // Every site has one: it sets the site's headers and answers its redirects, also when nothing is rendered on demand.
+  const script = {
+    entry: fromRoot(scriptFile),
+    type: "middleware",
+    bytes: (await stat(scriptFile)).size,
   };
 
   const env = Object.entries(config.env.schema)
@@ -48,7 +43,7 @@ export async function writeBuildManifest(
     adapter: { package: adapterPackage.name, version: adapterPackage.version },
     framework: { name: "astro", version: astro.version },
     kind: hasServer ? "ssr" : "static",
-    ...server,
+    script,
     assets: { dir: fromRoot(clientDir) },
     ...(hasServer && {
       requires: {
@@ -57,16 +52,7 @@ export async function writeBuildManifest(
       },
       dev: { command: "astro dev" },
     }),
-    astroAdapterBunny: {
-      trailingSlash: config.trailingSlash,
-      base: config.base,
-      buildFormat: config.build.format,
-      assetsDir: config.build.assets,
-      ...(hasRedirects && {
-        redirects: fromRoot(join(clientDir, "_redirects")),
-      }),
-      ...(hasHeaders && { headers: fromRoot(join(clientDir, "_headers")) }),
-    },
+    astroAdapterBunny: { base: config.base },
   };
 
   const file = join(root, ".bunny", "build.json");
