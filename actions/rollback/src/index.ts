@@ -22,15 +22,10 @@ try {
     commit: getInput("commit"),
   });
 
-  const storageZone = await getStorageZone({ name });
-  if (!storageZone) {
+  // A release is its files and its script, which has its headers and redirects.
+  const [storageZone, script] = await Promise.all([getStorageZone({ name }), getScript({ name })]);
+  if (!storageZone || !script) {
     throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
-  }
-
-  // The release's script has its headers and redirects, so nothing else of its build is needed.
-  const script = await getScript({ name });
-  if (!script) {
-    throw new Error(`Release ${name} has no script: it was deployed before every site got one, and cannot serve again.`);
   }
   const config = await loadConfig(getInput("config"));
 

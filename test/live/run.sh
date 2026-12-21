@@ -44,10 +44,8 @@ suite_manifest() {
   build $ROOT/test/adapter-test >/dev/null
   python3 -I $LIVE/check-manifest.py $ROOT/test/adapter-test ssr
   zsh $LIVE/check-redirects-file.sh $ROOT/test/adapter-test/dist
-  local dir=$(static_app static "build: { inlineStylesheets: 'never' }")
-  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir static
-  dir=$(static_app static-redirects "redirects: { '/old': '/about' }")
-  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir static-redirects
+  local dir=$(static_app prerendered "redirects: { '/old': '/about' }")
+  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir prerendered
   dir=$(variant outdir "build: { format: 'file' }, outDir: 'build',")
   build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir outdir
 }

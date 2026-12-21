@@ -16727,7 +16727,7 @@ const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "ed
 * from the pull zone now and sent later, so a switch can send them together
 * with its own call. A rule with the same description is updated in place, so
 * a header never goes missing in between; the actions' rules that are no
-* longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
+* longer wanted are deleted. A rule without the prefix belongs to the site owner,
 * and a read-only rule cannot change. bunny.net takes one rule per request.
 *
 * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
@@ -36538,10 +36538,8 @@ try {
 		release: getInput("release"),
 		commit: getInput("commit")
 	});
-	const storageZone = await getStorageZone({ name });
-	if (!storageZone) throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
-	const script = await getScript({ name });
-	if (!script) throw new Error(`Release ${name} has no script: it was deployed before every site got one, and cannot serve again.`);
+	const [storageZone, script] = await Promise.all([getStorageZone({ name }), getScript({ name })]);
+	if (!storageZone || !script) throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
 	const config = await loadConfig(getInput("config"));
 	const secrets = parseLines(getMultilineInput("secrets"));
 	const variables = parseLines(getMultilineInput("variables"));

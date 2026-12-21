@@ -16728,7 +16728,7 @@ const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "ed
 * from the pull zone now and sent later, so a switch can send them together
 * with its own call. A rule with the same description is updated in place, so
 * a header never goes missing in between; the actions' rules that are no
-* longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
+* longer wanted are deleted. A rule without the prefix belongs to the site owner,
 * and a read-only rule cannot change. bunny.net takes one rule per request.
 *
 * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
@@ -36527,14 +36527,11 @@ const checkSecrets = ({ manifest, secrets }) => {
 };
 // deploy/src/manifest.ts
 const readManifest = () => {
-	let manifest;
 	try {
-		manifest = JSON.parse(readFileSync$1(".bunny/build.json", "utf8"));
+		return JSON.parse(readFileSync$1(".bunny/build.json", "utf8"));
 	} catch {
 		throw new Error("No .bunny/build.json: build the site with astro-adapter-bunny before deploying it.");
 	}
-	if (!manifest.script) throw new Error("The build has no script: build the site with this version of astro-adapter-bunny.");
-	return manifest;
 };
 // shared/parse-lines.ts
 const parseLines = (lines) => {

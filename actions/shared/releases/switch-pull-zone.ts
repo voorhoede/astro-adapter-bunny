@@ -31,8 +31,7 @@ export const switchPullZone = async ({
 }) => {
   const name = pullZone.Name;
 
-  // What the pull zone serves now, to go back to. One made for this release serves it already, and one without a
-  // script serves a release of before every site had one, which cannot come back.
+  // What the pull zone serves now, to go back to. One made for this release serves it already.
   let previous: { storageZoneId: number; scriptId: number } | undefined;
   if (pullZone.StorageZoneId !== storageZoneId && pullZone.MiddlewareScriptId) {
     previous = { storageZoneId: pullZone.StorageZoneId, scriptId: pullZone.MiddlewareScriptId };

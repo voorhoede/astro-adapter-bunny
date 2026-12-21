@@ -76,6 +76,6 @@ deploy() {
   build $app || return 1
   clear_zone
   upload $app/dist/client $prefix
-  [ -f $app/dist/index.js ] && publish $app/dist/index.js
+  publish $app/dist/index.js
   purge; settle
 }

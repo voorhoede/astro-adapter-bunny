@@ -13,7 +13,7 @@ const rulesPath = (pullZoneId: number) => posix.join("pullzone", String(pullZone
  * from the pull zone now and sent later, so a switch can send them together
  * with its own call. A rule with the same description is updated in place, so
  * a header never goes missing in between; the actions' rules that are no
- * longer wanted are deleted, such as those an earlier version made per header. A rule without the prefix belongs to the site owner,
+ * longer wanted are deleted. A rule without the prefix belongs to the site owner,
  * and a read-only rule cannot change. bunny.net takes one rule per request.
  *
  * bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",

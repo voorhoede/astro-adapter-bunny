@@ -1,4 +1,4 @@
-# usage: python3 -I check-manifest.py <project root> <expectation: ssr|static|static-redirects|outdir>
+# usage: python3 -I check-manifest.py <project root> <expectation: ssr|prerendered|outdir>
 import json, os, sys
 root, mode = sys.argv[1], sys.argv[2]
 ok = fail = 0
@@ -28,12 +28,13 @@ if mode == "ssr":
     c("env no public", not any(e["name"].startswith("PUBLIC_") for e in env))
     c("dev", m.get("dev") == {"command": "astro dev"})
     c("extras", x == {"base": "/"})
-elif mode.startswith("static"):
+elif mode == "prerendered":
+    # A site without on-demand routes builds the same script.
     out = "dist"
     c("kind", m.get("kind") == "ssr")
     s = m.get("script", {})
     c("script entry/type", s.get("entry") == "dist/index.js" and s.get("type") == "middleware")
-    c("no redirects file", not os.path.exists(os.path.join(root, "dist/client/_redirects")))
+    c("script bytes", s.get("bytes") == os.path.getsize(os.path.join(root, "dist/index.js")))
 elif mode == "outdir":
     out = "build"
     c("entry", m.get("script", {}).get("entry") == "build/index.js")
