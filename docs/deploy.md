@@ -7,7 +7,7 @@ What a deploy tool has to do to publish a site built with this adapter. The adap
 | Path | When | What it is |
 | --- | --- | --- |
 | `dist/client/` | always | Every file the site serves: prerendered pages, `public/` files and `/_astro/*` assets. |
-| `dist/index.js` | always | The Edge Script, one plain ES module, with the site's headers and redirects in it. A site with on-demand routes gets Astro's server in it; a site without gets a small script that only handles stored files. |
+| `dist/index.js` | always | The Edge Script, one plain ES module: Astro's server with the site's headers and redirects in it. A site without on-demand routes gets it too. |
 | `dist/server/` | sometimes | Astro's own server build. Not deployed. |
 | `.bunny/build.json` | always | The build manifest (see below), at the project root. A build output, so keep it out of version control. |
 
@@ -21,12 +21,12 @@ A custom `outDir` replaces `dist`. A site's own `public/_headers` and `public/_r
 | --- | --- |
 | `manifestVersion` | `1`. |
 | `adapter`, `framework` | Package names and versions. |
-| `kind` | `ssr` when the site has on-demand routes, `static` when every response is a stored file. |
+| `kind` | `ssr`. Every site has a script. |
 | `script` | `entry` (`dist/index.js`), `type` (`middleware`) and `bytes`. |
 | `assets.dir` | The folder to upload, `dist/client`. |
-| `requires.pullZone` | Only for `ssr`: `disableCookies: false` and `enableSmartCache: false`. |
-| `requires.env` | Only for `ssr`: every `astro:env` secret, with `secret: true`, and `optional: true` when it is optional or has a default. |
-| `dev.command` | Only for `ssr`: `astro dev`. |
+| `requires.pullZone` | `disableCookies: false` and `enableSmartCache: false`. |
+| `requires.env` | Every `astro:env` secret, with `secret: true`, and `optional: true` when it is optional or has a default. |
+| `dev.command` | `astro dev`. |
 | `astroAdapterBunny` | Our own fields, under one key: `base`, the folder in the storage zone to upload to. |
 
 Paths are relative to the project root and use forward slashes. bunny.net's contract says its CLI ignores fields it does not know; whether its CLI accepts this manifest is untested.
@@ -146,7 +146,7 @@ Force SSL on the `b-cdn.net` hostname, as `bunny sites` does.
 
 Set `Custom404FilePath` to `/404.html` on the release's storage zone when the build has a `404.html`, else leave it empty; `Rewrite404To200` off. Storage then answers a missing path with that page and status 404, and the script passes it on, with the headers of `/404`. The setting belongs to the storage zone, so it switches with the release. Without it, a missing path got bunny.net's own 404 page.
 
-A site without on-demand routes needs no other setting than a site with them: its script sets `Cache-Control` on every stored response too.
+A site without on-demand routes needs no other setting: it has the same script.
 
 ## Base
 
@@ -156,7 +156,7 @@ With `base: '/docs'`, Astro writes `dist/client` without the `docs` folder, but 
 - A path outside the base finds nothing in storage and answers the 404 page.
 - A path in `_headers` and `_redirects` is the path a visitor asks for, so it starts with the base. Astro answers one of its own redirects with the target as written, without the base.
 
-Measured on bunny.net on 2026-11-15: a build with `base: '/docs'` uploaded under `docs/` passed 14 checks. On 2026-12-20 a site without on-demand routes with that base answered its pages, files, 404 page, headers, redirects and trailing slash redirect under `/docs/`.
+Measured on bunny.net on 2026-11-15: a build with `base: '/docs'` uploaded under `docs/` passed 14 checks. On 2026-12-21 a site without on-demand routes with that base answered its pages, files, 404 page, headers, redirects and trailing slash redirect under `/docs/`.
 
 ## Trailing slash
 
@@ -182,11 +182,11 @@ A site lists its own in `public/_redirects`, one per line:
 - The query string goes along, unless the destination has its own.
 - A status that rewrites, such as 200 or 404, and conditions are not supported. The build fails on a line it cannot read.
 
-Astro's own `redirects` come after the site's lines. In a site with on-demand routes Astro answers them; in a site without, the build writes them into the script with what Astro would answer.
+Astro's own `redirects` come after the site's lines: Astro answers them in the script.
 
 A redirect answers `Cache-Control: private, no-store`, so the script runs for every request to one.
 
-Measured on bunny.net on 2026-12-20: a splat, a param, a line with and without a status, and one of Astro's redirects answered 302, 307, 301 and, to a POST, 308, with the splat, the param and the query string filled in, and the site's own line won over Astro's for the same path.
+Measured on bunny.net on 2026-12-21: a splat, a param, a line with and without a status, and one of Astro's redirects answered 302, 307, 301 and, to a POST, 308, with the splat, the param and the query string filled in, and the site's own line won over Astro's for the same path.
 
 ## Headers
 
@@ -216,7 +216,7 @@ With `security.csp`, the adapter writes no `<meta>` policy into prerendered page
 
 A header is set before the response is cached, so it is cached with it. The table is part of the script, so it switches with the release.
 
-Measured on bunny.net on 2026-12-20, on a site without on-demand routes with `security.csp`: every page answered with its own policy and the headers of `/*`, from the origin and from the cache; a path with `! Name` lacked that header; a file got the headers of `/*` only; a missing path got the 404 page with the policy of `/404`; and `/_headers` and `/_redirects` answered 404. On a site with on-demand routes, a stored page, a file, a redirect and a rendered 404 got the headers of `/*`.
+Measured on bunny.net on 2026-12-21, on a site without on-demand routes with `security.csp`: every page answered with its own policy and the headers of `/*`, from the origin and from the cache; a path with `! Name` lacked that header; a file got the headers of `/*` only; a missing path got the 404 page with the policy of `/404`; and `/_headers` and `/_redirects` answered 404. On a site with on-demand routes, a stored page, a file, a redirect and a rendered 404 got the headers of `/*`.
 
 Not measured: a site with hundreds of pages, where the table adds about the size of the policies to the script.
 

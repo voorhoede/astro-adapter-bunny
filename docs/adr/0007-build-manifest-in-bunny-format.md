@@ -43,4 +43,4 @@ bunny.net's manifest format, and files at the root. The build writes `.bunny/bui
 
 ### Confirmation
 
-The test app writes the manifest with every field above, a site without on-demand routes writes `kind: "static"` with its `script` and without `requires`, and a custom `outDir` changes the paths. On bunny.net the test app passes its checks with its files at the root of the storage zone.
+The test app writes the manifest with every field above, a site without on-demand routes writes the same fields, and a custom `outDir` changes the paths. On bunny.net the test app passes its checks with its files at the root of the storage zone.

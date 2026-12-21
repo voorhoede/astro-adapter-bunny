@@ -29,21 +29,12 @@ export type Site = {
   };
   /** In the order they apply: the first that matches answers. */
   redirects: Redirect[];
-  /** What Astro itself knows in a site with on-demand routes, for the script of a site without. */
-  static?: {
-    trailingSlash: "always" | "never" | "ignore";
-    /** Without a trailing slash, so empty for a site at the root. */
-    base: string;
-    assetsDir: string;
-    /** The files without an extension, such as /CNAME, which are not pages. */
-    files: string[];
-  };
 };
 
 // The build puts the site in place of this name when it bundles the script.
 declare const __ASTRO_ADAPTER_BUNNY_SITE__: Site | undefined;
 
-export const site: Site =
+const site: Site =
   typeof __ASTRO_ADAPTER_BUNNY_SITE__ === "undefined"
     ? { headers: { patterns: [], exact: {} }, redirects: [] }
     : __ASTRO_ADAPTER_BUNNY_SITE__;

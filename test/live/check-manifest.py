@@ -30,13 +30,10 @@ if mode == "ssr":
     c("extras", x == {"base": "/"})
 elif mode.startswith("static"):
     out = "dist"
-    c("kind", m.get("kind") == "static")
+    c("kind", m.get("kind") == "ssr")
     s = m.get("script", {})
     c("script entry/type", s.get("entry") == "dist/index.js" and s.get("type") == "middleware")
-    c("script without Astro", s.get("bytes", 0) < 100_000)
-    c("no requires", "requires" not in m)
-    code = open(os.path.join(root, "dist/index.js")).read()
-    c("redirects in script", ("^/old$" in code) == (mode == "static-redirects"))
+    c("no redirects file", not os.path.exists(os.path.join(root, "dist/client/_redirects")))
 elif mode == "outdir":
     out = "build"
     c("entry", m.get("script", {}).get("entry") == "build/index.js")

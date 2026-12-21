@@ -41,7 +41,7 @@ The third.
 - **A stored file stays at the edge for a day,** so the edge answers it, and answers 304 to a browser that has it. A release's files never change, and switching a pull zone to another release purges it, so the edge never serves a file of a release it no longer points at.
 - **No rule for cookies or errors.** bunny.net does not cache a response that sets a cookie, and does not cache error responses unless the zone is told to. A site that turns `CacheErrorResponses` on chooses to cache errors.
 - **No cache provider.** `routeRules` and `Astro.cache` do nothing at the CDN; a page sets its own `Cache-Control` instead.
-- **A site without on-demand routes** gets the same headers from its own script, which sets them on every stored response. Its storage zone sets `Custom404FilePath` to `/404.html`. Without a script, storage answered every file with `max-age=25600000` and bunny.net's own 404 page (2026-11-13).
+- **A site without on-demand routes** has the same script, so it gets the same headers. Its storage zone sets `Custom404FilePath` to `/404.html`. Without a script, storage answered every file with `max-age=25600000` and bunny.net's own 404 page (2026-11-13).
 
 ### Consequences
 

@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-10-28, rewritten 2026-11-15, 2026-11-17, 2026-11-25 and 2026-12-20
+date: 2026-10-28, rewritten 2026-11-15, 2026-11-17, 2026-11-25, 2026-12-20 and 2026-12-21
 ---
 
 # Headers and redirects are set by the script
@@ -29,7 +29,7 @@ The third. The site's own `public/_headers` and `public/_redirects` stay the inp
 
 **Headers.** `_headers` has a path on its own line and its indented `Name: value` lines. A path takes `*` and `:name`. A response gets the headers of every path that matches, from general to specific: `/*`, then the other patterns, shortest first, then the exact path, which is looked up in one step however many pages there are. `! Name` leaves a header off its path. A header the response already has stays, so a route's own header wins. Astro's policy for a page comes after the site's lines for the same path. Other headers Astro saw while prerendering, such as an i18n fallback's `Location`, are left out. The 404 page storage answers for a missing path gets the headers of `/404`.
 
-**Redirects.** `_redirects` has `source destination [status]` per line and `#` for a comment. A source takes `:name` for part of a path segment and one `*` at its end, which the destination gets back as `:name` and `:splat`. The first line that matches answers, before a file or a route on the same path. The status is 301, 302, 303, 307 or 308 as written; without one it is 301 for a GET or HEAD and 308 for any other method, as in Astro. The query string goes along unless the destination has its own. Statuses that rewrite, such as 200 and 404, and conditions are not supported; the build fails on a line it cannot read. Astro's `redirects` are answered by Astro in a site with on-demand routes, and written into the table after the site's own lines in a site without.
+**Redirects.** `_redirects` has `source destination [status]` per line and `#` for a comment. A source takes `:name` for part of a path segment and one `*` at its end, which the destination gets back as `:name` and `:splat`. The first line that matches answers, before a file or a route on the same path. The status is 301, 302, 303, 307 or 308 as written; without one it is 301 for a GET or HEAD and 308 for any other method, as in Astro. The query string goes along unless the destination has its own. Statuses that rewrite, such as 200 and 404, and conditions are not supported; the build fails on a line it cannot read. Astro's `redirects` are answered by Astro in the script, after the site's own lines.
 
 ### Consequences
 
@@ -40,9 +40,8 @@ The third. The site's own `public/_headers` and `public/_redirects` stay the inp
 - Good: the deploy knows nothing of headers or redirects.
 - Bad: a parser and a matcher of our own, for a part of the syntax other hosts take.
 - Bad: every site needs a script, and the table grows the script with the number of pages.
-- Bad: Astro's redirect rules for a site without on-demand routes are copied from Astro's code, which does not export them.
 - Bad: a redirect is not cached, so the script runs for every request to one.
 
 ### Confirmation
 
-On bunny.net on 2026-12-20, a site without on-demand routes with `security.csp`, a `_headers` with `/*` and an exact path with `! Name`, and a `_redirects` with a splat, a param, a status and no status: every page answered with its own policy and the site's headers, from the origin and from the cache; the path with `! Name` lacked that header; a file got the headers of `/*` only; a missing path got the 404 page with the policy of `/404`; the redirects answered 302, 307 and 301, and 308 to a POST, with the splat, the param and the query string filled in; the site's own line won over Astro's redirect for the same path; and `/_headers` and `/_redirects` answered 404. The same with `base: '/docs'`. A site with on-demand routes answered its `_headers` on a stored page, a file, a redirect and a rendered 404. After a rollback, a page answered with the headers and redirects of the earlier release.
+On bunny.net on 2026-12-21, a site without on-demand routes with `security.csp`, a `_headers` with `/*` and an exact path with `! Name`, and a `_redirects` with a splat, a param, a status and no status: every page answered with its own policy and the site's headers, from the origin and from the cache; the path with `! Name` lacked that header; a file got the headers of `/*` only; a missing path got the 404 page with the policy of `/404`; the redirects answered 302, 307 and 301, and 308 to a POST, with the splat, the param and the query string filled in; the site's own line won over Astro's redirect for the same path; and `/_headers` and `/_redirects` answered 404. The same with `base: '/docs'`. A site with on-demand routes answered its `_headers` on a stored page, a file, a redirect and a rendered 404. After a rollback, a page answered with the headers and redirects of the earlier release.

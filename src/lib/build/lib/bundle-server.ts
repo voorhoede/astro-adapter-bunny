@@ -12,8 +12,6 @@ export async function bundleServer(entry: string, { site }: { site: Site }): Pro
   const build = await rolldown({
     input: entry,
     platform: "node",
-    // bunny.net runs Deno; without its condition the edge script SDK resolves to its Node variant.
-    resolve: { conditionNames: ["deno", "module", "import", "default"] },
     // The script reads the site from this name; see runtime/lib/site.ts.
     transform: { define: { __ASTRO_ADAPTER_BUNNY_SITE__: JSON.stringify(site) } },
     plugins: [

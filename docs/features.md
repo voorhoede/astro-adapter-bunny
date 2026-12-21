@@ -20,7 +20,7 @@ Columns for prior art: **Astro** is the official adapters (Node, Vercel, Netlify
 | Dynamic and catch-all routes | ✅ | | all | yes | yes | yes |
 | Prerendered pages, `build.format: 'directory'` | ✅ | | all | yes | yes | yes |
 | `build.format: 'file'` | ✅ | The script rewrites a request for a prerendered page to its `.html` file, so `/about` and `/about/` serve `about.html`. | Node; Vercel forces directory | yes | yes | only with file list |
-| Fully static site | ✅ | Gets a small script without Astro in it, which sets headers, `Cache-Control` and content types on stored files and answers redirects; with `server:defer` it gets Astro's. The 404 page comes from the storage zone's `Custom404FilePath: /404.html`. `build.format` `'file'` and `'preserve'` are untested there. | all | yes | yes | yes |
+| Fully static site | ✅ | Gets the same script as any site: storage answers its pages and the script sets headers, `Cache-Control` and content types and answers redirects. The 404 page comes from the storage zone's `Custom404FilePath: /404.html`. | all | yes | yes | yes |
 | `public/` files and `/_astro/*` | ✅ | `/_astro/*` gets one year immutable. | all | yes | yes | yes |
 | Files without extension (`/CNAME`) | ✅ | Served as stored, with `directory`, `file` and `preserve`. | Node yes | yes, with file list | no | yes, with file list |
 | Files written after the build (sitemap, service worker) | ✅ | GET and HEAD try storage first, so a file wins over an on-demand route: `/docs/late.txt` served the file, not `docs/[...path]`. | n/a | breaks with file list | yes, storage first | breaks with file list |
@@ -29,12 +29,12 @@ Columns for prior art: **Astro** is the official adapters (Node, Vercel, Netlify
 | On-demand `500.astro` | ✅ | | all | yes | yes | yes |
 | Prerendered `500.astro` | ✅ | The script fetches the page through the pull zone, one subrequest. | Node, Cloudflare | yes | untested | yes |
 | `redirects` to an on-demand route | ✅ | Real 301/308. | all | yes | yes | yes |
-| `redirects` to a prerendered page | ✅ | Real 301/308 from the script (`build.redirects: false`), also in a site without on-demand routes. | all real | real | real | real |
+| `redirects` to a prerendered page | ✅ | Real 301/308 from the script (`build.redirects: false`). | all real | real | real | real |
 | `Astro.redirect()` | ✅ | | all | yes | yes | yes |
 | `Astro.rewrite()` to an on-demand page | ✅ | Also to an on-demand `/404`. | all | yes | yes | yes |
 | `Astro.rewrite()` to a prerendered page | ➖ | Astro throws `ForbiddenRewrite` for every server adapter, which answers 500. Render the target on demand with `export const prerender = false`, or use `Astro.redirect()`. | untested | throws on prerendered 404 | untested | throws on prerendered 404 |
 | Injected routes (`injectRoute()`) | ✅ | | all | yes | yes | yes |
-| `trailingSlash` | ✅ | The script redirects stored paths to the configured form, as Astro does for rendered ones, also in a site without on-demand routes. | Node, Vercel | no | yes | no |
+| `trailingSlash` | ✅ | The script redirects stored paths to the configured form, as Astro does for rendered ones. | Node, Vercel | no | yes | no |
 | Cookies | ✅ | Needs the pull zone's "disable cookies" off. | all | yes | yes | yes |
 | Middleware and `Astro.locals` | ✅ | | all | yes | yes | yes |
 | `Astro.url` and the origin check on POST | ✅ | Over http and https. | all | pass-through | yes | yes |
@@ -105,7 +105,7 @@ What the adapter declares to Astro through `setAdapter()`, from the [adapter ref
 
 | Key | Declared | Status | Notes | Astro |
 | --- | --- | --- | --- | --- |
-| `staticOutput` | `stable` | ✅ | A fully static site builds a script without Astro in it. | all stable |
+| `staticOutput` | `stable` | ✅ | A fully static site gets a script too. | all stable |
 | `hybridOutput` | `stable` | ✅ | | all stable |
 | `serverOutput` | `stable` | ✅ | | all stable |
 | `envGetSecret` | `stable` | ✅ | `getSecret()` reads script variables. | all stable |
@@ -117,10 +117,8 @@ What the adapter declares to Astro through `setAdapter()`, from the [adapter ref
 | Key | Declared | Status | Notes | Astro |
 | --- | --- | --- | --- | --- |
 | `middlewareMode` | not set (`classic`) | ✅ | Astro middleware runs inside the script. `edge` needs a separate function, which bunny.net does not have. | Vercel, Netlify offer `edge` |
-| `buildOutput` | follows the project | ✅ | Passed back from `astro:config:done`; Astro's server is bundled when `astro:build:ssr` runs, the adapter's static script otherwise. | Node `server`, others follow the project |
+| `buildOutput` | `server` | ✅ | Always, so every site gets Astro's server entry, which the adapter bundles into the script. | Node `server`, others follow the project |
 | `staticHeaders` | `true` | ✅ | Astro hands `routeToHeaders` to the adapter, which writes each prerendered page's CSP into the script. | Node, Vercel, Netlify |
-| `preserveBuildClientDir` | `true` | ✅ | Static builds also write to `dist/client`, so every deploy uploads the same folder. | Cloudflare |
-| `preserveBuildServerDir` | `true` | ✅ | Keeps the server entry of a static site with `server:defer` in `dist/server`, out of the files. | Vercel, Cloudflare |
 
 ### Other keys
 

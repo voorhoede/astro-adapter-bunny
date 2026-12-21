@@ -6,10 +6,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The shape bunny.net's CLI reads from `.bunny/build.json`; our own fields live under one key it ignores.
-export async function writeBuildManifest(
-  config: AstroConfig,
-  { hasServer }: { hasServer: boolean },
-): Promise<void> {
+export async function writeBuildManifest(config: AstroConfig): Promise<void> {
   const root = fileURLToPath(config.root);
   const outDir = fileURLToPath(config.outDir);
   const fromRoot = (path: string) => relative(root, path).split(sep).join("/");
@@ -20,7 +17,6 @@ export async function writeBuildManifest(
 
   const clientDir = fileURLToPath(config.build.client);
   const scriptFile = join(outDir, "index.js");
-  // Every site has one: it sets the site's headers and answers its redirects, also when nothing is rendered on demand.
   const script = {
     entry: fromRoot(scriptFile),
     type: "middleware",
@@ -42,16 +38,15 @@ export async function writeBuildManifest(
     manifestVersion: 1,
     adapter: { package: adapterPackage.name, version: adapterPackage.version },
     framework: { name: "astro", version: astro.version },
-    kind: hasServer ? "ssr" : "static",
+    // Every site has a script, also when nothing is rendered on demand.
+    kind: "ssr",
     script,
     assets: { dir: fromRoot(clientDir) },
-    ...(hasServer && {
-      requires: {
-        pullZone: { disableCookies: false, enableSmartCache: false },
-        ...(env.length > 0 && { env }),
-      },
-      dev: { command: "astro dev" },
-    }),
+    requires: {
+      pullZone: { disableCookies: false, enableSmartCache: false },
+      ...(env.length > 0 && { env }),
+    },
+    dev: { command: "astro dev" },
     astroAdapterBunny: { base: config.base },
   };
 

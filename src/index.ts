@@ -1,9 +1,4 @@
-import type {
-  AstroConfig,
-  AstroIntegration,
-  IntegrationResolvedRoute,
-  RouteToHeaders,
-} from "astro";
+import type { AstroConfig, AstroIntegration, RouteToHeaders } from "astro";
 import { adapter, serverBuildConfig } from "./lib/build/lib/adapter.ts";
 import {
   type ImageServiceOption,
@@ -22,8 +17,6 @@ export default function bunny({
   imageService = "compile",
 }: Options = {}): AstroIntegration {
   let config: AstroConfig;
-  let hasServer = false;
-  let routes: IntegrationResolvedRoute[] = [];
   let routeToHeaders: RouteToHeaders = new Map();
 
   return {
@@ -41,31 +34,21 @@ export default function bunny({
           ...(service && { image: { service } }),
         });
       },
-      "astro:config:done": ({
-        config: resolvedConfig,
-        setAdapter,
-        buildOutput,
-      }) => {
+      "astro:config:done": ({ config: resolvedConfig, setAdapter }) => {
         config = resolvedConfig;
 
-        setAdapter(adapter(buildOutput));
-      },
-      "astro:routes:resolved": ({ routes: resolvedRoutes }) => {
-        routes = resolvedRoutes;
+        setAdapter(adapter);
       },
       "astro:build:setup": ({ updateConfig }) => {
         updateConfig(serverBuildConfig);
-      },
-      "astro:build:ssr": () => {
-        hasServer = true;
       },
       "astro:build:generated": ({ routeToHeaders: generated }) => {
         routeToHeaders = generated;
       },
       "astro:build:done": async ({ logger }) => {
-        const site = await readSite(config, { routes, routeToHeaders, hasServer });
-        await writeScript(config, logger, { site, hasServer });
-        await writeBuildManifest(config, { hasServer });
+        const site = await readSite(config, routeToHeaders);
+        await writeScript(config, logger, site);
+        await writeBuildManifest(config);
       },
     },
   };
