@@ -2,7 +2,7 @@ import { info, warning } from "@actions/core";
 import { configurePullZone, purgePullZone } from "../bunny/pull-zone.ts";
 import type { PullZoneResponse, PullZoneUpdate } from "../bunny/types/pullzone.ts";
 import { pullZoneUrl } from "../github/names.ts";
-import { isIndexable } from "./release-rules.ts";
+import { isIndexable } from "./noindex-rule.ts";
 import { waitForRelease } from "./wait-for-release.ts";
 
 /**

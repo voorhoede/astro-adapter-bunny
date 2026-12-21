@@ -1,9 +1,7 @@
 import { posix } from "node:path";
 import { request, requestList } from "./request.ts";
-import type { EdgeRule } from "./types/edgerule.ts";
 import type { ForceSSL, PullZone, PullZoneResponse, PullZoneUpdate } from "./types/pullzone.ts";
-import { edgeRuleChanges } from "./edge-rules.ts";
-import { noindexRule } from "../releases/release-rules.ts";
+import { setNoindexRule } from "../releases/noindex-rule.ts";
 
 export const getPullZone = async ({ name }: { name: string }) => {
   const pullZones = await listPullZones({ search: name });
@@ -51,17 +49,12 @@ export const configurePullZone = async ({
   /** The settings the site chose in bunny.config.ts. */
   settings: PullZoneUpdate;
 }) => {
-  const rules: EdgeRule[] = [];
-  if (noindex) {
-    rules.push(noindexRule(name));
-  }
-
-  const ruleChanges = await edgeRuleChanges({ pullZoneId: id, rules });
+  // Before the release: a response cached without the rule would keep serving without it.
+  await setNoindexRule({ pullZoneId: id, name, noindex });
 
   const hostname = new URL("https://b-cdn.net");
   hostname.hostname = `${name}.b-cdn.net`;
 
-  // bunny.net takes no rules in the pull zone's own call.
   await Promise.all([
     // Origin type, storage zone and script in one call: without OriginType, bunny.net kept the old storage zone.
     request("POST", posix.join("pullzone", String(id)), {
@@ -85,11 +78,5 @@ export const configurePullZone = async ({
     request("POST", posix.join("pullzone", String(id), "setForceSSL"), {
       body: { Hostname: hostname.hostname, ForceSSL: true } satisfies ForceSSL,
     }),
-    ...ruleChanges.updates.map((update) => update()),
   ]);
-
-  // Rules that are no longer wanted, one at a time: see edgeRuleChanges.
-  for (const remove of ruleChanges.deletes) {
-    await remove();
-  }
 };

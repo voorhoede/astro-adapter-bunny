@@ -16719,48 +16719,6 @@ const requestList = async (path, search) => {
 		if (!result.HasMoreItems) return items;
 	}
 };
-// shared/bunny/edge-rules.ts
-/** Every rule an action makes starts with this, so it replaces only its own rules. */
-const RULE_PREFIX = "astro-adapter-bunny: ";
-const rulesPath = (pullZoneId) => posix.join("pullzone", String(pullZoneId), "edgerules");
-/**
-* The requests that make the actions' rules on a pull zone match `rules`, read
-* from the pull zone now and sent later, so a switch can send them together
-* with its own call. A rule with the same description is updated in place, so
-* a header never goes missing in between; the actions' rules that are no
-* longer wanted are deleted. A rule without the prefix belongs to the site owner,
-* and a read-only rule cannot change. bunny.net takes one rule per request.
-*
-* bunny.net runs rules from the lowest `OrderIndex` up, takes 0 as "no index",
-* and refuses a new rule whose index another rule has, also one deleted
-* seconds before. So the rules are numbered here, in the order of the index
-* they came with, after the highest index on the pull zone: no request can
-* then ask for an index that is taken, in whatever order they arrive.
-*
-* The deletes are apart, to send one at a time after `updates`: a delete that
-* ran next to another request undid it or was undone by it (measured on
-* 2026-12-14: rules deleted with 204 were back, and new rules were gone).
-*/
-const edgeRuleChanges = async ({ pullZoneId, rules }) => {
-	const pullZone = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
-	const ours = /* @__PURE__ */ new Map();
-	for (const rule of pullZone.EdgeRules) if (rule.Description.startsWith("astro-adapter-bunny: ") && !rule.ReadOnly) ours.set(rule.Description, rule);
-	const highest = Math.max(0, ...pullZone.EdgeRules.map((rule) => rule.OrderIndex ?? 0));
-	const wanted = new Set(rules.map((rule) => rule.Description));
-	return {
-		updates: rules.toSorted((a, b) => (a.OrderIndex ?? 0) - (b.OrderIndex ?? 0)).map((rule, index) => async () => {
-			const body = {
-				...rule,
-				OrderIndex: highest + index + 1,
-				Guid: ours.get(rule.Description)?.Guid
-			};
-			await request$1("POST", posix.join(rulesPath(pullZoneId), "addOrUpdate"), { body });
-		}),
-		deletes: [...ours.values()].filter((rule) => !wanted.has(rule.Description)).map((rule) => async () => {
-			await request$1("DELETE", posix.join(rulesPath(pullZoneId), rule.Guid));
-		})
-	};
-};
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
 	/**
@@ -36110,7 +36068,9 @@ const pullZoneUrl = (name) => {
 	url.hostname = `${name}.b-cdn.net`;
 	return url;
 };
-// shared/releases/release-rules.ts
+// shared/releases/noindex-rule.ts
+/** Every rule the actions make starts with this; a rule without it is the site owner's. */
+const RULE_PREFIX = "astro-adapter-bunny: ";
 /**
 * Whether a branch pull zone's b-cdn.net hostname may be in search engines.
 * Every b-cdn.net hostname stays out, except production's while it has no
@@ -36119,29 +36079,43 @@ const pullZoneUrl = (name) => {
 */
 const isIndexable = ({ pullZone, production }) => production && !pullZone.Hostnames.some((hostname) => hostname.Value !== pullZoneUrl(pullZone.Name).hostname);
 /**
-* The rule that keeps a pull zone's own b-cdn.net hostname out of search
-* engines. It is the one thing about a response the deploy decides and the
-* site's script cannot: the script does not know which pull zone serves it.
-* The rule matches only that hostname, so a hostname of the site's own on the
-* same pull zone stays indexable; configurePullZone keeps the cache of the two
-* apart.
+* Puts the rule that keeps a pull zone's own b-cdn.net hostname out of search
+* engines on the pull zone, or takes it off, and takes off every other rule of
+* the actions. The rule matches only that hostname, so a hostname of the
+* site's own on the same pull zone stays indexable; configurePullZone keeps
+* the cache of the two apart.
+*
+* bunny.net refuses a new rule whose `OrderIndex` another rule has, and takes
+* 0 as "no index", so the rule is numbered after the highest. A delete sent
+* next to another rule request undid it or was undone by it (measured on
+* 2026-12-14), so every request here goes one at a time.
 */
-const noindexRule = (name) => {
+const setNoindexRule = async ({ pullZoneId, name, noindex }) => {
+	const rules = posix.join("pullzone", String(pullZoneId), "edgerules");
+	const { EdgeRules } = await request$1("GET", posix.join("pullzone", String(pullZoneId)));
 	const url = pullZoneUrl(name);
-	return {
-		Description: `${RULE_PREFIX}noindex on ${url.hostname}`,
-		Enabled: true,
-		ActionType: 5,
-		ActionParameter1: "X-Robots-Tag",
-		ActionParameter2: "noindex",
-		TriggerMatchingType: 0,
-		Triggers: [{
-			Type: 0,
-			PatternMatches: [`${url.origin}/*`],
-			PatternMatchingType: 0
-		}],
-		OrderIndex: 1
-	};
+	const description = `${RULE_PREFIX}noindex on ${url.hostname}`;
+	if (noindex && !EdgeRules.some((rule) => rule.Description === description)) {
+		const body = {
+			Description: description,
+			Enabled: true,
+			ActionType: 5,
+			ActionParameter1: "X-Robots-Tag",
+			ActionParameter2: "noindex",
+			TriggerMatchingType: 0,
+			Triggers: [{
+				Type: 0,
+				PatternMatches: [`${url.origin}/*`],
+				PatternMatchingType: 0
+			}],
+			OrderIndex: Math.max(0, ...EdgeRules.map((rule) => rule.OrderIndex ?? 0)) + 1
+		};
+		await request$1("POST", posix.join(rules, "addOrUpdate"), { body });
+	}
+	for (const rule of EdgeRules) {
+		const wanted = noindex && rule.Description === description;
+		if (rule.Description.startsWith(RULE_PREFIX) && !rule.ReadOnly && !wanted) await request$1("DELETE", posix.join(rules, rule.Guid));
+	}
 };
 // shared/bunny/pull-zone.ts
 const getPullZone = async ({ name }) => {
@@ -36161,34 +36135,28 @@ const purgePullZone = ({ id }) => request$1("POST", posix.join("pullzone", Strin
 * halfway.
 */
 const configurePullZone = async ({ id, name, storageZoneId, scriptId, noindex, settings }) => {
-	const rules = [];
-	if (noindex) rules.push(noindexRule(name));
-	const ruleChanges = await edgeRuleChanges({
+	await setNoindexRule({
 		pullZoneId: id,
-		rules
+		name,
+		noindex
 	});
 	const hostname = new URL("https://b-cdn.net");
 	hostname.hostname = `${name}.b-cdn.net`;
-	await Promise.all([
-		request$1("POST", posix.join("pullzone", String(id)), { body: {
-			...settings,
-			OriginType: 2,
-			StorageZoneId: storageZoneId,
-			MiddlewareScriptId: scriptId,
-			EnableSmartCache: false,
-			IgnoreQueryStrings: false,
-			DisableCookies: false,
-			EnableCacheSlice: false,
-			CacheControlMaxAgeOverride: -1,
-			EnableHostnameVary: true
-		} }),
-		request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
-			Hostname: hostname.hostname,
-			ForceSSL: true
-		} }),
-		...ruleChanges.updates.map((update) => update())
-	]);
-	for (const remove of ruleChanges.deletes) await remove();
+	await Promise.all([request$1("POST", posix.join("pullzone", String(id)), { body: {
+		...settings,
+		OriginType: 2,
+		StorageZoneId: storageZoneId,
+		MiddlewareScriptId: scriptId,
+		EnableSmartCache: false,
+		IgnoreQueryStrings: false,
+		DisableCookies: false,
+		EnableCacheSlice: false,
+		CacheControlMaxAgeOverride: -1,
+		EnableHostnameVary: true
+	} }), request$1("POST", posix.join("pullzone", String(id), "setForceSSL"), { body: {
+		Hostname: hostname.hostname,
+		ForceSSL: true
+	} })]);
 };
 // shared/bunny/script.ts
 const getScript = async ({ name }) => {

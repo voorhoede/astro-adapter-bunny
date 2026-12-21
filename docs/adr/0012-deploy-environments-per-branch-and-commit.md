@@ -42,7 +42,7 @@ For how a hostname reaches a release:
 
 - **One storage zone per site with a folder per commit, and a pull zone and script per commit and per branch.** A rollback is one publish and the release history stays in bunny.net, but releases share a zone and its password, a fault in cleaning up a pull request's folders can reach production's, and storage and traffic cannot be told apart per release.
 - **A front pull zone per branch whose origin is a release's pull zone.** Switching is one origin change and a purge, but every request takes a second hop, and the script loses the visitor's address and protocol unless it trusts headers the front pull zone sets.
-- **A storage zone per release, chosen by the script instead of the pull zone.** A rollback stays one publish with full isolation, but the script has to read storage itself with a password per zone, and a static site has no script to choose with.
+- **A storage zone per release, chosen by the script instead of the pull zone.** A rollback stays one publish with full isolation, but the script has to read storage itself with a password per zone.
 - **A storage zone and script per release, and only pull zones per branch.** A release has no URL of its own, so it is first checked on its branch's pull zone, after visitors of that branch already reach it.
 - **A storage zone, script and pull zone per release, and a pull zone per branch that points at one.** Every release has a URL of its own, at the cost of a pull zone per kept release.
 
