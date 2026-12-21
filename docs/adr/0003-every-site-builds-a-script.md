@@ -31,4 +31,4 @@ The third. The adapter always declares `buildOutput: 'server'`, so every build h
 
 ### Confirmation
 
-On bunny.net on 2026-12-21, a site of three prerendered pages and no on-demand route built a script of 429 kB. Through a pull zone its pages, files and 404 page answered with their headers and `Cache-Control`, from the origin and from the cache, and its redirects and trailing slash redirect answered. Five requests past the cache took 0.14 to 0.40 s, and three from it 0.08 to 0.18 s.
+On bunny.net on 2026-12-21, a site of three prerendered pages and no on-demand route built a script of 429 kB. Through a pull zone its pages, files and 404 page answered with their headers and `Cache-Control`, from the origin and from the cache, and its redirects and trailing slash redirect answered. In two runs of five requests, one past the cache took 0.13 to 0.40 s and one from it 0.04 to 0.18 s.
