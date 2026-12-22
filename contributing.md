@@ -18,7 +18,7 @@ The package ships JavaScript from `dist/`, which git ignores: its `exports` poin
 npm run build
 ```
 
-`rolldown.config.ts` builds one file per export, with every bare import left to the installing project except `@std/*` and `@jsr/*`, which are bundled. `tsconfig.build.json` writes the type declarations for the main export into `dist/types/`.
+`rolldown.config.ts` builds one file per export, with every bare import left to the installing project except `@std/*` and `@jsr/*`, which are bundled. `tsconfig.build.json` writes the type declarations for the main export and `./config` into `dist/types/`.
 
 Add an entry under `[Unreleased]` in [`changelog.md`](changelog.md) for every change a user of the package would notice.
 
@@ -36,6 +36,7 @@ Build-time code runs in Node while Astro builds; runtime code is bundled into th
 | --- | --- |
 | `rolldown.config.ts` | Builds the exports into `dist/`. |
 | `src/index.ts` | The Astro integration: config overrides, the build output, and bundling the script into `dist/index.js`. |
+| `src/lib/config/config.ts` | `defineConfig` and the types of a site's `bunny.config.ts`, which the actions read. |
 | `src/lib/build/lib/adapter.ts` | What the adapter declares to Astro, and the server build config that resolves Deno first. |
 | `src/lib/build/lib/image-service.ts` | Turns the `imageService` option into Astro's build and runtime image services. |
 | `src/lib/build/lib/bundle-server.ts` | The Rolldown pass that turns a script's entry into one file, with the site's headers and redirects in it and Node builtins as `node:` imports. |
@@ -68,15 +69,14 @@ test/live/run.sh regress formats           # some suites
 | Suite | What it covers |
 | --- | --- |
 | `regress` | The test app from the zone root: rendering, files, cache headers, redirects, cookies, actions, i18n, `Astro.clientAddress` |
-| `folder` | The same app from a deploy folder behind the edge rules |
 | `formats` | `build.format` `'file'` and `'preserve'` |
 | `trailing` | `trailingSlash` `'always'` and `'never'` |
 | `errors` | A prerendered `404.astro` through `Custom404FilePath` |
 | `manifest` | `.bunny/build.json` and the script's table of redirects, without a deploy |
-| `base` | `base: '/docs'`, from the root and from a deploy folder |
+| `base` | `base: '/docs'`, uploaded under `docs/` |
 | `csp` | `security.csp`: each prerendered page's policy as a header |
 
-`test/live/run.sh` builds the package first. Builds and downloads land in `test/live/.work`, which git ignores. A run leaves the zone on the test app, from the root, without edge rules.
+`test/live/run.sh` builds the package first. Builds and downloads land in `test/live/.work`, which git ignores. A run leaves the zone on the test app, from the root.
 
 Write the check first and agree on the expected result before the code. A bug fix gets a check that fails before the fix.
 

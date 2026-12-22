@@ -1,6 +1,6 @@
 ---
 status: accepted; open (where between 7 and 10 MB a script stops starting)
-date: 2026-10-28, rewritten 2026-11-10 and 2026-11-18
+date: 2026-10-28, rewritten 2026-11-10, 2026-11-18 and 2026-12-22
 ---
 
 # All server code in one plain script
@@ -19,7 +19,7 @@ bunny.net documents a 10 MB script limit and a 500 ms startup limit (docs.bunny.
 
 ## Decision outcome
 
-A second pass. In `astro:build:done`, when Astro built a server, the adapter runs Rolldown over Astro's server entry with code splitting off and writes `dist/index.js`. Every dynamic `import()` becomes part of the same file.
+A second pass. In `astro:build:done` the adapter runs Rolldown over Astro's server entry with code splitting off and writes `dist/index.js`. Every dynamic `import()` becomes part of the same file.
 
 - **No minify and no source map**, to keep the build simple.
 - **Everything is bundled** (`ssr.noExternal: true`), and Rolldown runs with `platform: 'node'`, so Node builtins stay external imports.

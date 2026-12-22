@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-18, rewritten 2026-11-19 and 2026-11-24
+date: 2026-11-18, rewritten 2026-11-19, 2026-11-24 and 2026-12-22
 ---
 
 # No skew protection, for now
@@ -22,8 +22,8 @@ Measured on 2026-11-23: an edge rule with "Origin Storage" and another storage z
 
 ## Considered options
 
-- **Pin the whole release, as Vercel does.** Every kept release keeps a pull zone of its own, the newest release's pull zone forwards tagged requests to it, and the script trusts a forwarded host next to a secret per release. Assets, islands and actions of an open page keep working, at the cost of a pull zone per kept release, an edge rule each, two script runs per tagged request, and a forwarded host and secret the script has to handle on every request.
-- **Keep old assets only.** Tag asset URLs, and send a tagged asset to its release's storage zone with an "Origin Storage" rule. Late assets keep loading, without a pull zone per release or a forwarded host, but islands and actions still run the newest script.
+- **Pin the whole release, as Vercel does.** Every kept release has a pull zone of its own, to which the branch's pull zone forwards tagged requests, and the script trusts a forwarded host next to a secret per release. Assets, islands and actions of an open page keep working, at the cost of an edge rule per kept release, two script runs per tagged request, and a forwarded host and secret the script has to handle on every request.
+- **Keep old assets only.** Tag asset URLs, and send a tagged asset to its release's storage zone with an "Origin Storage" rule. Late assets keep loading, without a forwarded host, but islands and actions still run the newest script.
 - **Do nothing.**
 
 ## Decision outcome
@@ -33,7 +33,7 @@ Do nothing, for now. The adapter does not tag asset URLs or Astro's fetches, and
 ### Consequences
 
 - Good: the script has no deploy id, forwarded host or secret to handle, and a request means the same to every release.
-- Good: a release needs no pull zone of its own and no edge rules to stay reachable.
+- Good: no edge rule forwards requests from one release to another.
 - Bad: after a deploy, a page that is open answers 404 for late assets, and its server islands and actions run the new release, until the visitor reloads.
 - Bad: adding it later means tagging the build again and choosing between the two other options, with the "Origin URL" and "Origin Storage" rules untested next to a pull zone whose origin is a release's storage zone.
 
