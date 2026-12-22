@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A page cached through the `b-cdn.net` hostname was served to the site's own hostname with `X-Robots-Tag: noindex`. Every pull zone now keeps its cache apart per hostname.
 - With `security.csp`, the 404 page for a missing path gets the policy of `/404`. It had none.
+- With `security.csp`, the build warns when `public/_headers` has a Content-Security-Policy for a prerendered page. The page gets Astro's.
 - With a `base`, a prerendered page's policy is set on the page's path under the base.
 
 ## [0.5.0] - 2026-12-18

@@ -46,7 +46,7 @@ export default function bunny({
         routeToHeaders = generated;
       },
       "astro:build:done": async ({ logger }) => {
-        const site = await readSite(config, routeToHeaders);
+        const site = await readSite(config, logger, routeToHeaders);
         await writeScript(config, logger, site);
         await writeBuildManifest(config);
       },

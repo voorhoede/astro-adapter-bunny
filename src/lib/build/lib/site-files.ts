@@ -86,6 +86,40 @@ export function policyHeaders(routeToHeaders: RouteToHeaders, base: string): Pat
   });
 }
 
+const isPolicy = ([name]: [name: string, value: string]) => name.toLowerCase() === "content-security-policy";
+
+/**
+ * The site's own headers with Astro's policies after them. A page has one
+ * policy, Astro's, since only that one has the hashes of the page's scripts
+ * and styles; a browser would enforce both. `replaced` has the paths whose own
+ * policy a page therefore does not get.
+ */
+export function withPolicies(own: PathHeaders[], policies: PathHeaders[]): { blocks: PathHeaders[]; replaced: string[] } {
+  const pages = policies.map(({ path }) => toHeadersPath(path));
+  const replaced: string[] = [];
+
+  const blocks = own.map((block) => {
+    if (!block.set.some(isPolicy)) {
+      return block;
+    }
+    if (isPattern(block.path)) {
+      // The page's own path is more specific, so its policy already wins; other paths keep this one.
+      const pattern = new RegExp(toPattern(block.path));
+      if (pages.some((page) => pattern.test(page))) {
+        replaced.push(block.path);
+      }
+      return block;
+    }
+    if (!pages.includes(toHeadersPath(block.path))) {
+      return block;
+    }
+    replaced.push(block.path);
+    return { ...block, set: block.set.filter((header) => !isPolicy(header)) };
+  });
+
+  return { blocks: [...blocks, ...policies], replaced };
+}
+
 /** The headers per path as the script looks them up; blocks of one path are joined in the order given. */
 export function headerTable(blocks: PathHeaders[]): Site["headers"] {
   const exact: Record<string, HeaderBlock> = {};

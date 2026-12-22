@@ -213,7 +213,7 @@ A site lists its own in `public/_headers`. Each block is a path and its indented
 - The 404 page storage answers for a missing path gets the headers of `/404`.
 - The build fails on a line that is neither a path starting with `/` nor an indented header line, such as a full URL or a header without a colon.
 
-With `security.csp`, the adapter writes no `<meta>` policy into prerendered pages. Astro hands it each page's Content-Security-Policy, which the build puts under that page's path, after the site's own lines for it. An on-demand page sends its own policy. Every page has its own entry, looked up in one step, so the number of pages is limited only by the size of the script (see Build output).
+With `security.csp`, the adapter writes no `<meta>` policy into prerendered pages. Astro hands it each page's Content-Security-Policy, which the build puts under that page's path. It replaces a policy of the site's own in `_headers`, on that path or through a pattern, since a browser enforces every policy it gets and only Astro's has the hashes of the page's scripts and styles. The build warns when that happens; extra directives go in `security.csp`. An on-demand page sends its own policy. Every page has its own entry, looked up in one step, so the number of pages is limited only by the size of the script (see Build output).
 
 A header is set before the response is cached, so it is cached with it. The table is part of the script, so it switches with the release.
 
