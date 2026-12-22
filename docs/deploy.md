@@ -175,8 +175,8 @@ A site lists its own in `public/_redirects`, one per line:
 /docs/* https://docs.example.com/:splat
 ```
 
-- A source takes `:name` for part of a path segment and one `*` at its end. The destination gets them back as `:name` and `:splat`. `/docs/*` also matches `/docs`.
-- A source matches with and without a trailing slash.
+- A source takes `:name` for part of a path segment and one `*` at its end. The destination gets them back as `:name` and `:splat`. `/docs/*` also matches `/docs`, with an empty `:splat`.
+- A source matches with and without a trailing slash, and is written as it reads: `/café` matches a request for `/caf%C3%A9`.
 - The first line that matches answers, before a file or a route on the same path.
 - The status is 301, 302, 303, 307 or 308. Without one it is 301 for a GET or HEAD and 308 for any other method, as in Astro.
 - The query string goes along, unless the destination has its own.
@@ -186,7 +186,7 @@ Astro's own `redirects` come after the site's lines: Astro answers them in the s
 
 A redirect answers `Cache-Control: private, no-store`, so the script runs for every request to one.
 
-Measured on bunny.net on 2026-12-21: a splat, a param, a line with and without a status, and one of Astro's redirects answered 302, 307, 301 and, to a POST, 308, with the splat, the param and the query string filled in, and the site's own line won over Astro's for the same path.
+Measured on bunny.net on 2026-12-21: a splat, a param, a line with and without a status, and one of Astro's redirects answered 302, 307, 301 and, to a POST, 308, with the splat, the param and the query string filled in, and the site's own line won over Astro's for the same path. On 2026-12-22: `/go/*` answered `/go` with an empty `:splat`, `/café` matched a request for `/caf%C3%A9` and redirected to it as `/caf%C3%A9`, and a page got both `Link` values of its `_headers`.
 
 ## Headers
 
@@ -206,11 +206,12 @@ A site lists its own in `public/_headers`. Each block is a path and its indented
   X-Robots-Tag: noindex
 ```
 
-- A path takes `*` and `:name`. Any other path is exact, and matches a page with and without its trailing slash and as its `.html` file.
-- A response gets the headers of every path that matches, from general to specific: `/*`, then the other patterns, shortest first, then the exact path. Where two set the same header, the more specific one wins.
+- A path takes `*` and `:name`. Any other path is exact, and matches a page with and without its trailing slash and as its `.html` file. A path is written as it reads, as in `_redirects`.
+- A response gets the headers of every path that matches, from general to specific: `/*`, then the other patterns, shortest first, then the exact path. Where two set the same header, the more specific one wins. A header a path names more than once, such as `Link`, is sent with every value.
 - A line `! Name` under a path leaves that header off the path, as in Netlify's and Cloudflare's `_headers`.
 - A header the response already has stays, so a route that sets its own keeps it. `Cache-Control` and `Content-Type` are set before these, so a line for them does nothing on a stored file.
 - The 404 page storage answers for a missing path gets the headers of `/404`.
+- The build fails on a line that is neither a path starting with `/` nor an indented header line, such as a full URL or a header without a colon.
 
 With `security.csp`, the adapter writes no `<meta>` policy into prerendered pages. Astro hands it each page's Content-Security-Policy, which the build puts under that page's path, after the site's own lines for it. An on-demand page sends its own policy. Every page has its own entry, looked up in one step, so the number of pages is limited only by the size of the script (see Build output).
 

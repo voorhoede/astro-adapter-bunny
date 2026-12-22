@@ -4,11 +4,12 @@ import { type HeaderBlock, type Redirect, type Site, toHeadersPath } from "../..
 
 const STATUSES = [301, 302, 303, 307, 308];
 
+// Without the empty lines and the # comments; trimEnd keeps the indentation _headers needs.
 const lines = (file: string) =>
   file
     .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"));
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() && !line.trim().startsWith("#"));
 
 // A path such as /blog/:slug or /docs/* as a regular expression for the whole path, without a trailing slash.
 // /docs/* also matches /docs itself, and :splat is what follows the slash.
@@ -35,27 +36,36 @@ const rank = (path: string) => (path === "/*" ? 0 : path.length);
 
 type PathHeaders = HeaderBlock & { path: string };
 
-/** Reads `_headers`: a path on its own line, then its indented `Name: value` and `! Name` lines. */
+/**
+ * Reads `_headers`: a path on its own line, then its indented `Name: value`
+ * and `! Name` lines. Fails on any other line, so a header never lands on a
+ * path it was not written under.
+ */
 export function parseHeaders(file: string): PathHeaders[] {
   const blocks: PathHeaders[] = [];
   let current: PathHeaders | undefined;
 
-  for (const line of lines(file)) {
-    if (line.startsWith("/")) {
+  for (const raw of lines(file)) {
+    const line = raw.trim();
+    const indented = /^\s/.test(raw);
+    if (!indented && line.startsWith("/")) {
       current = { path: line, set: [], unset: [] };
       blocks.push(current);
       continue;
     }
+    if (!indented) {
+      throw new Error(`_headers: "${line}" is not a path that starts with /; a header line is indented.`);
+    }
     if (!current) {
-      continue;
+      throw new Error(`_headers: "${line}" comes before any path.`);
     }
     if (line.startsWith("!")) {
       current.unset.push(line.slice(1).trim());
       continue;
     }
     const colon = line.indexOf(":");
-    if (colon === -1) {
-      continue;
+    if (colon < 1) {
+      throw new Error(`_headers: "${line}" is not "Name: value" or "! Name".`);
     }
     current.set.push([line.slice(0, colon).trim(), line.slice(colon + 1).trim()]);
   }

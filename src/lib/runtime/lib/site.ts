@@ -50,6 +50,15 @@ const redirects = site.redirects.map((redirect) => ({
 
 const withoutTrailingSlash = (pathname: string) => pathname.replace(/(.)\/$/, "$1");
 
+// The site's files and Astro write paths as they read, such as /café; a request has /caf%C3%A9.
+const decoded = (pathname: string) => {
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return pathname;
+  }
+};
+
 /** The path headers are kept under: a page answers with and without a trailing slash, and on its file. */
 export const toHeadersPath = (pathname: string) =>
   withoutTrailingSlash(pathname.replace(/\/index\.html$/, "/").replace(/\.html$/, ""));
@@ -60,8 +69,8 @@ export const toHeadersPath = (pathname: string) =>
  * general one, and `! Name` leaves a header off its path.
  */
 export function withSiteHeaders(response: Response, pathname: string): Response {
-  const path = toHeadersPath(pathname);
-  const wanted = new Map<string, [name: string, value: string]>();
+  const path = toHeadersPath(decoded(pathname));
+  const wanted = new Map<string, [name: string, value: string][]>();
 
   const blocks = [
     ...headerPatterns.filter(({ regexp }) => regexp.test(path)),
@@ -71,15 +80,20 @@ export function withSiteHeaders(response: Response, pathname: string): Response 
     if (!block) {
       continue;
     }
+    // A header a block names more than once, such as Link, keeps every value; a more specific block replaces them all.
+    const own = new Map<string, [name: string, value: string][]>();
     for (const [name, value] of block.set) {
-      wanted.set(name.toLowerCase(), [name, value]);
+      own.set(name.toLowerCase(), [...(own.get(name.toLowerCase()) ?? []), [name, value]]);
+    }
+    for (const [key, values] of own) {
+      wanted.set(key, values);
     }
     for (const name of block.unset) {
       wanted.delete(name.toLowerCase());
     }
   }
 
-  const missing = [...wanted.values()].filter(([name]) => !response.headers.has(name));
+  const missing = [...wanted].filter(([key]) => !response.headers.has(key)).flatMap(([, values]) => values);
   if (missing.length === 0) {
     return response;
   }
@@ -87,7 +101,7 @@ export function withSiteHeaders(response: Response, pathname: string): Response 
   // A copy, because Response.redirect() has immutable headers and setting one throws.
   const copy = new Response(response.body, response);
   for (const [name, value] of missing) {
-    copy.headers.set(name, value);
+    copy.headers.append(name, value);
   }
   return copy;
 }
@@ -99,7 +113,7 @@ export function withSiteHeaders(response: Response, pathname: string): Response 
  */
 export function siteRedirect(request: Request): Response | undefined {
   const url = new URL(request.url);
-  const path = withoutTrailingSlash(url.pathname);
+  const path = withoutTrailingSlash(decoded(url.pathname));
 
   for (const { regexp, destination, status } of redirects) {
     const match = regexp.exec(path);
@@ -107,7 +121,12 @@ export function siteRedirect(request: Request): Response | undefined {
       continue;
     }
 
-    let location = destination.replace(/:(\w+)/g, (name, key: string) => match.groups?.[key] ?? name);
+    // A /* that matched nothing, as /docs/* on /docs, gives an empty :splat; a name the source lacks stays as written.
+    const groups = match.groups ?? {};
+    let location = destination
+      .replace(/:(\w+)/g, (name, key: string) => (key in groups ? (groups[key] ?? "") : name))
+      // A header takes ASCII only: /café goes out as /caf%C3%A9, and an escape already there stays.
+      .replace(/[^\x21-\x7E]+/gu, encodeURI);
     if (url.search && !location.includes("?")) {
       location += url.search;
     }
