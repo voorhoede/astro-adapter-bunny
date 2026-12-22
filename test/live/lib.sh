@@ -61,13 +61,6 @@ publish() { (cd ${1:h} && timeout 120 bunny --profile ${BUNNY_PROFILE:-default} 
 purge() { api POST /pullzone/$BUNNY_TEST_PULL_ZONE_ID/purgeCache >/dev/null 2>&1; }
 settle() { perl -e 'select(undef,undef,undef,40)'; }
 
-# rules_down removes the edge rules the live checks added.
-rules_down() {
-  for g in $(api GET /pullzone/$BUNNY_TEST_PULL_ZONE_ID 2>/dev/null | python3 -I -c 'import json,sys;[print(r["Guid"]) for r in json.load(sys.stdin)["EdgeRules"] if r["Description"].startswith("aab-live-")]'); do
-    api DELETE /pullzone/$BUNNY_TEST_PULL_ZONE_ID/edgerules/$g >/dev/null 2>&1 || echo "rule delete failed $g"
-  done
-}
-
 storage_404() { api POST /storagezone/$BUNNY_TEST_STORAGE_ZONE_ID --body "{\"Custom404FilePath\":\"$1\",\"Rewrite404To200\":false}" >/dev/null 2>&1; }
 
 # deploy <app dir>: build, clear the zone, upload, publish, purge. BASE_PATH uploads under the site's base.

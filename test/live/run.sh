@@ -69,6 +69,6 @@ suites=($@)
 (( $#suites )) || suites=(regress formats trailing errors manifest base csp)
 for s in $suites; do echo "== $s"; suite_$s; done
 
-# Leave the zone on the test app, from the root, without rules.
-rules_down; storage_404 ""
+# Leave the zone on the test app, from the root.
+storage_404 ""
 deploy $ROOT/test/adapter-test >/dev/null
