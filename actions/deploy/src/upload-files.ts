@@ -33,6 +33,4 @@ export const uploadFiles = async ({
       }),
     );
   }
-
-  return files;
 };

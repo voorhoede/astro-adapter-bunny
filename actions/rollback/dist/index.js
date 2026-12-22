@@ -16718,6 +16718,36 @@ const requestList = async (path, search) => {
 		if (!result.HasMoreItems) return items;
 	}
 };
+// shared/bunny/script.ts
+const getScript = async ({ name }) => {
+	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
+};
+/**
+* Sets variables and secrets on a script and publishes it with the code it
+* has, such as an earlier release's script after a secret was rotated. Values
+* it does not name stay as they are.
+*/
+const updateScriptValues = async ({ id, variables, secrets }) => {
+	const script = posix.join("compute/script", String(id));
+	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "variables"), { body: {
+			Name: name,
+			DefaultValue: value
+		} });
+	}), ...Object.entries(secrets).map(async ([name, value]) => {
+		await request$1("PUT", posix.join(script, "secrets"), { body: {
+			Name: name,
+			Secret: value
+		} });
+	})]);
+	await request$1("POST", posix.join(script, "publish"), { body: {} });
+};
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
 	/**
@@ -36012,6 +36042,114 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+/**
+* The repository's deployments, newest first, optionally of one environment.
+* Each records the commit as `sha`, and its branch and release in `payload`.
+*/
+const listDeployments = async ({ environment } = {}) => {
+	const client = octokit();
+	return (await client.paginate(client.rest.repos.listDeployments, {
+		...context.repo,
+		...environment && { environment },
+		per_page: 100
+	})).map(toDeployment);
+};
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
+* The newest deployment of the repository that matches, in any environment.
+* Stops reading at the first match, so a recent one costs one request.
+*/
+const findDeployment = async (matches) => {
+	const client = octokit();
+	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
+		...context.repo,
+		per_page: 100
+	});
+	try {
+		for await (const { data } of pages) {
+			const found = data.map(toDeployment).find(matches);
+			if (found) return found;
+		}
+	} catch (error) {
+		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
+		throw error;
+	}
+};
+/**
+* A branch's releases in an environment, newest first, each with its commit
+* and the deployments that refer to it. A release deployed twice, such as
+* after a rollback to it, counts once.
+*/
+const deployedReleases = async ({ environment, branch }) => {
+	const deployments = await listDeployments({ environment });
+	const byRelease = /* @__PURE__ */ new Map();
+	for (const deployment of deployments) {
+		if (deployment.branch !== branch || !deployment.release) continue;
+		const entry = byRelease.get(deployment.release) ?? {
+			release: deployment.release,
+			sha: deployment.sha,
+			deployments: []
+		};
+		entry.deployments.push(deployment);
+		byRelease.set(deployment.release, entry);
+	}
+	return [...byRelease.values()];
+};
+/**
+* Records a release in the repository's Deployments, and marks the branch's
+* earlier deployments in the environment inactive: only this one runs on the
+* branch's URL now.
+*/
+const createDeployment = async ({ environment, release, sha, branch, url, production, description }) => {
+	const client = octokit();
+	const { data: deployment } = await client.rest.repos.createDeployment({
+		...context.repo,
+		ref: sha,
+		environment,
+		production_environment: production,
+		auto_merge: false,
+		required_contexts: [],
+		payload: {
+			branch,
+			release
+		},
+		description: description ? `${description}: ${release}` : release
+	});
+	if (!("id" in deployment)) throw new Error(`GitHub did not create a deployment for ${sha}.`);
+	await client.rest.repos.createDeploymentStatus({
+		...context.repo,
+		deployment_id: deployment.id,
+		state: "success",
+		environment_url: url.href
+	});
+	for (const earlier of await listDeployments({ environment })) if (earlier.id !== deployment.id && earlier.branch === branch) await markInactive({ id: earlier.id });
+	return deployment.id;
+};
+const markInactive = async ({ id }) => {
+	await octokit().rest.repos.createDeploymentStatus({
+		...context.repo,
+		deployment_id: id,
+		state: "inactive"
+	});
+};
+/** Whether the branch is the repository's default branch, which deploys go live from. */
+const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
+/**
+* Whether a deployment goes in GitHub as production: the `production` input
+* when it is set, else whether the branch is the default branch. A second
+* build of the default branch, such as a preview, sets it to false.
+*/
+const isProductionDeployment = (branch) => {
+	if (getInput("production") === "") return isProductionBranch(branch);
+	return getBooleanInput("production");
+};
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36140,144 +36278,6 @@ const configurePullZone = async ({ id, name, storageZoneId, scriptId, noindex, s
 		Hostname: hostname.hostname,
 		ForceSSL: true
 	} })]);
-};
-// shared/bunny/script.ts
-const getScript = async ({ name }) => {
-	return (await requestList("compute/script", { search: name })).find((script) => script.Name === name);
-};
-/**
-* Sets variables and secrets on a script and publishes it with the code it
-* has, such as an earlier release's script after a secret was rotated. Values
-* it does not name stay as they are.
-*/
-const updateScriptValues = async ({ id, variables, secrets }) => {
-	const script = posix.join("compute/script", String(id));
-	await Promise.all([...Object.entries(variables).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "variables"), { body: {
-			Name: name,
-			DefaultValue: value
-		} });
-	}), ...Object.entries(secrets).map(async ([name, value]) => {
-		await request$1("PUT", posix.join(script, "secrets"), { body: {
-			Name: name,
-			Secret: value
-		} });
-	})]);
-	await request$1("POST", posix.join(script, "publish"), { body: {} });
-};
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const getStorageZoneById = ({ id }) => request$1("GET", posix.join("storagezone", String(id)));
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
-// shared/github/deployments.ts
-const octokit = () => getOctokit(getInput("github_token", { required: true }));
-/**
-* The repository's deployments, newest first, optionally of one environment.
-* Each records the commit as `sha`, and its branch and release in `payload`.
-*/
-const listDeployments = async ({ environment } = {}) => {
-	const client = octokit();
-	return (await client.paginate(client.rest.repos.listDeployments, {
-		...context.repo,
-		...environment && { environment },
-		per_page: 100
-	})).map(toDeployment);
-};
-const toDeployment = (deployment) => ({
-	id: deployment.id,
-	sha: deployment.sha,
-	branch: deployment.payload.branch,
-	release: deployment.payload.release
-});
-/**
-* The newest deployment of the repository that matches, in any environment.
-* Stops reading at the first match, so a recent one costs one request.
-*/
-const findDeployment = async (matches) => {
-	const client = octokit();
-	const pages = client.paginate.iterator(client.rest.repos.listDeployments, {
-		...context.repo,
-		per_page: 100
-	});
-	try {
-		for await (const { data } of pages) {
-			const found = data.map(toDeployment).find(matches);
-			if (found) return found;
-		}
-	} catch (error) {
-		if (error.status === 403) throw new Error("GitHub refused to list the repository's deployments: give the workflow `deployments: read`, or `deployments: write` when it also records them.");
-		throw error;
-	}
-};
-/**
-* A branch's releases in an environment, newest first, each with its commit
-* and the deployments that refer to it. A release deployed twice, such as
-* after a rollback to it, counts once.
-*/
-const deployedReleases = async ({ environment, branch }) => {
-	const deployments = await listDeployments({ environment });
-	const byRelease = /* @__PURE__ */ new Map();
-	for (const deployment of deployments) {
-		if (deployment.branch !== branch || !deployment.release) continue;
-		const entry = byRelease.get(deployment.release) ?? {
-			release: deployment.release,
-			sha: deployment.sha,
-			deployments: []
-		};
-		entry.deployments.push(deployment);
-		byRelease.set(deployment.release, entry);
-	}
-	return [...byRelease.values()];
-};
-/**
-* Records a release in the repository's Deployments, and marks the branch's
-* earlier deployments in the environment inactive: only this one runs on the
-* branch's URL now.
-*/
-const createDeployment = async ({ environment, release, sha, branch, url, production, description }) => {
-	const client = octokit();
-	const { data: deployment } = await client.rest.repos.createDeployment({
-		...context.repo,
-		ref: sha,
-		environment,
-		production_environment: production,
-		auto_merge: false,
-		required_contexts: [],
-		payload: {
-			branch,
-			release
-		},
-		description: description ? `${description}: ${release}` : release
-	});
-	if (!("id" in deployment)) throw new Error(`GitHub did not create a deployment for ${sha}.`);
-	await client.rest.repos.createDeploymentStatus({
-		...context.repo,
-		deployment_id: deployment.id,
-		state: "success",
-		environment_url: url.href
-	});
-	for (const earlier of await listDeployments({ environment })) if (earlier.id !== deployment.id && earlier.branch === branch) await markInactive({ id: earlier.id });
-	return deployment.id;
-};
-const markInactive = async ({ id }) => {
-	await octokit().rest.repos.createDeploymentStatus({
-		...context.repo,
-		deployment_id: id,
-		state: "inactive"
-	});
-};
-/** Whether the branch is the repository's default branch, which deploys go live from. */
-const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
-/**
-* Whether a deployment goes in GitHub as production: the `production` input
-* when it is set, else whether the branch is the default branch. A second
-* build of the default branch, such as a preview, sets it to false.
-*/
-const isProductionDeployment = (branch) => {
-	if (getInput("production") === "") return isProductionBranch(branch);
-	return getBooleanInput("production");
 };
 // shared/releases/branch-pull-zone.ts
 /**

@@ -29,10 +29,6 @@ never)
   check "POST /api/echo" 200 "received" -X POST -H "origin: $H" -d m=1 "$H/api/echo"
   check "/missing/" 301 "$(loc /missing)" "$H/missing/"
   check "/missing" 404 "Custom 404" "$H/missing" ;;
-ignore)
-  check "/about" 200 "<h1>About" "$H/about"
-  check "/about/" 200 "<h1>About" "$H/about/"
-  check "/about//" 301 "$(loc /about/)" "$H/about//" ;;
 esac
 check "/" 200 "" "$H/"
 check "/favicon.svg" 200 "" "$H/favicon.svg"

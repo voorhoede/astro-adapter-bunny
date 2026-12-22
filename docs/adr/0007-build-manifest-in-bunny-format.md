@@ -1,13 +1,13 @@
 ---
 status: accepted; open (whether bunny.net's CLI accepts the manifest)
-date: 2026-10-28, rewritten 2026-11-15, 2026-11-24 and 2026-11-25
+date: 2026-10-28, rewritten 2026-11-15, 2026-11-24, 2026-11-25 and 2026-12-22
 ---
 
 # A build manifest in bunny.net's format
 
 ## Context and problem statement
 
-The adapter does not deploy. A deploy uploads `dist/client` to a storage zone and publishes `dist/index.js` as the Edge Script, and a deploy tool has to know which of the two a build has, which variables the script needs, and how the site is configured.
+The adapter does not deploy. A deploy uploads `dist/client` to a storage zone and publishes `dist/index.js` as the Edge Script, and a deploy tool has to know where the build put them, which variables the script needs, and how the site is configured.
 
 bunny.net's own adapters write `.bunny/build.json` at the project root, which its CLI reads instead of knowing each framework. Its contract (read on 2026-11-15) gives `manifestVersion`, `adapter`, `framework`, `kind` (`ssr` or `static`), `script` (`entry`, `type` `standalone` or `middleware`, `bytes`), `assets.dir`, `requires` (`pullZone`, `storage`, `env`) and `dev`, and says the CLI ignores optional fields it does not know. Its CLI puts each release in a folder `deploys/<id>` of one storage zone, and either names the folder in a line at the top of the script (`globalThis.__BUNNY_DEPLOY__`) or, for `bunny sites`, serves it through an edge rule and blocks `/deploys/*`.
 
@@ -39,7 +39,7 @@ bunny.net's manifest format, and files at the root. The build writes `.bunny/bui
 - Bad: a release deployed by bunny.net's CLI into `deploys/<id>` is not served, since the script reads from the root.
 - Bad: whether bunny.net's CLI accepts this manifest, and what `bunny lab deploy` does with a middleware script, is untested.
 - Bad: a file in the storage zone from an earlier build stays readable and wins over an on-demand route on the same path, so a deploy into a zone that is not new has to remove files the build no longer has.
-- Bad: three pull zone settings the script needs, cache expiration, query strings and cache slicing, have no field in bunny.net's shape, so a deploy tool still learns them from the deploy specification.
+- Bad: four pull zone settings the script needs, cache expiration, query strings, cache slicing and a cache per hostname, have no field in bunny.net's shape, so a deploy tool still learns them from the deploy specification.
 
 ### Confirmation
 

@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-10-28, rewritten 2026-11-15, 2026-11-17, 2026-11-18 and 2026-11-24
+date: 2026-10-28, rewritten 2026-11-15, 2026-11-17, 2026-11-18, 2026-11-24 and 2026-12-22
 ---
 
 # The pull zone serves stored files
@@ -30,7 +30,7 @@ Measured on bunny.net between 2026-11-09 and 2026-11-13, through a pull zone wit
 
 ## Decision outcome
 
-Storage first, so a stored file wins over an on-demand route, as in the Node adapter, and the script needs no route check before it asks storage. Every GET and HEAD goes to the pull zone, except a path in the wrong trailing slash form, which Astro redirects. A 404 from storage is rendered by Astro: the on-demand route if one matches, otherwise its 404 page. Other methods never reach storage: a public file, an asset or a prerendered page answers 405 with `Allow: GET, HEAD`, anything else is rendered.
+Storage first, so a stored file wins over an on-demand route, as in the Node adapter, and the script needs no route check before it asks storage. Every GET and HEAD goes to the pull zone, except a path the site's own `_redirects` answers and a path in the wrong trailing slash form, which Astro redirects. A 404 from storage is rendered by Astro: the on-demand route if one matches, otherwise its 404 page. Other methods never reach storage: a public file, an asset or a prerendered page answers 405 with `Allow: GET, HEAD`, anything else is rendered.
 
 - **Prerendered routes are rewritten to their file.** When `app.match(request, true)` returns a prerendered route that is not an endpoint, and the build format is `'file'`, or `'preserve'` for a route that is not an index route, the path without its trailing slash gets `.html`. `/` and every other path pass unchanged, so the pull zone resolves `index.html` and stored files itself.
 - **Redirects are rendered, fallbacks are files.** A redirect route answers 301 or 308 from the script: storage has no file for it, so its 404 reaches Astro with the redirect route, which is not rewritten to `.html`. An i18n fallback to a prerendered page answers the meta refresh page Astro wrote.

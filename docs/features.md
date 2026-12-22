@@ -125,8 +125,8 @@ What the adapter declares to Astro through `setAdapter()`, from the [adapter ref
 | Key | Set | Status | Notes | Astro |
 | --- | --- | --- | --- | --- |
 | `entrypointResolution` | `auto` | ✅ | | all `auto` |
-| `serverEntrypoint` | `astro-adapter-bunny/script.ts` | ✅ | | all |
-| `previewEntrypoint` | `astro-adapter-bunny/preview.ts` | ✅ | Starts Deno with the built script. | Node, Cloudflare |
+| `serverEntrypoint` | `astro-adapter-bunny/script.js` | ✅ | | all |
+| `previewEntrypoint` | `astro-adapter-bunny/preview.js` | ✅ | Starts Deno with the built script. | Node, Cloudflare |
 | `client.internalFetchHeaders`, `client.assetQueryParams` | | ❌ | No skew protection: after a deploy, an open page's late assets answer 404 and its server islands and actions run the new release until it reloads. | Vercel opt-in, Netlify automatic |
 | Custom prerenderer (`setPrerenderer()`) | not set | ➖ | Prerendering runs in Node, which works. | Cloudflare (workerd) |
 | `args`, `exports` | not set | ➖ | Deprecated. | |

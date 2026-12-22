@@ -35,7 +35,7 @@ Production is the repository's default branch. A second build of that branch, su
 
 ## Workflow
 
-The deploy reads the build, so it runs after the build in the same job, in the folder with `dist` and `.bunny/build.json`. Every workflow that runs an action with `environment` or `github_token` needs `deployments: write`; one that only runs `deploy` needs `deployments: read`.
+The deploy reads the build, so it runs after the build in the same job, in the folder with `dist` and `.bunny/build.json`. `create-deployment`, `clean-up`, `teardown` and `rollback` change the repository's deployments, so their workflow needs `deployments: write`. `deploy` and `clean-up-orphans` only read them, for which `deployments: read` is enough; `clean-up-orphans` also needs `contents: read`, to list the branches and tags.
 
 Complete workflows are in the recipes:
 

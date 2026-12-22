@@ -10,7 +10,7 @@ inputs:
     description: The site's name in every resource name, before the owner; defaults to the repository's name. A second build of the same commits, such as a preview, needs its own.
     default: ""
   working_directory:
-    description: The site's folder, with its build; defaults to the repository's root
+    description: The site's folder, with its bunny.config.ts; defaults to the repository's root
     default: "."
   config:
     description: The site's bunny.config.ts, relative to working_directory; defaults to bunny.config.ts there when it exists. A path given here must exist.
@@ -31,7 +31,7 @@ inputs:
     description: The commit to go back to, short or full, whose newest release is used; with neither, the release before the current one
     default: ""
   production:
-    description: Whether GitHub shows the deployment as production; defaults to whether the branch is the repository's default branch. A second build of that branch, such as a preview, sets false.
+    description: Whether the branch is the site's production, which GitHub shows the deployment as, and which keeps its b-cdn.net URL in search engines until the site has a hostname of its own; defaults to whether the branch is the repository's default branch. A second build of that branch, such as a preview, sets it to false.
     default: ""
   github_token:
     description: Reads and creates the environment's deployments

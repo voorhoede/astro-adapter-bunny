@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-20
+date: 2026-11-20, rewritten 2026-12-22
 ---
 
 # The package ships built JavaScript
@@ -25,11 +25,11 @@ Measured on 2026-11-20 with Node 24.19, Astro 7.4, Deno 2.9 and npm 11, by insta
 
 Build every export, so every export is loaded the same way and no consumer depends on how Astro happens to load an entrypoint.
 
-- **Rolldown builds `dist/`**, from `rolldown.config.ts`: `index.js`, `script.js`, `preview.js` and `run-script.js`, with a shared chunk where two of them import the same module. Rolldown already runs in the adapter, so the build adds no dependency.
+- **Rolldown builds `dist/`**, from `rolldown.config.ts`: `index.js`, `config.js`, `script.js`, `preview.js` and `run-script.js`, with a shared chunk where two of them import the same module. Rolldown already runs in the adapter, so the build adds no dependency.
 - **Bare imports stay external**, so the installing project's own copies are used: Astro, the edge script SDK, Rolldown, `@astrojs/internal-helpers`, `#package.json` and Node builtins. The runner hands the script's hooks to the installed SDK's pull zone handler, which keeps that the consumer's copy.
 - **`@std/*` and `@jsr/*` are bundled**, and `@std/http` is a dev dependency, so installing the package needs no other registry. `@std/http/file-server` starts its own server when `import.meta.main` is true, which it is for the bundled runner under Deno, so the build defines it as `false`.
-- **`tsc` writes declarations** for the main export into `dist/types/`, which `exports` names as its `types`.
-- **The exports are `.`, `./script.js` and `./preview.js`**, and `files` is `dist` only.
+- **`tsc` writes declarations** for the main export and `./config` into `dist/types/`, which `exports` names as their `types`.
+- **The exports are `.`, `./config`, which types a site's `bunny.config.ts`, `./script.js` and `./preview.js`**, and `files` is `dist` only.
 - **`prepare` runs the build**, so `npm ci` and `npm pack` build it.
 
 ### Consequences

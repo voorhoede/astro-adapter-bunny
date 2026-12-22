@@ -41,9 +41,8 @@ A release is one build of one commit, and is not changed once deployed. A rebuil
 
 The storage zone and the script do not refer to each other; only a pull zone links them. So the release pull zone can be made only once both exist.
 
-Two more kinds of pull zone move between releases, pointing at one by its storage zone and its script:
+One more kind of pull zone moves between releases, pointing at one by its storage zone and its script: **a branch pull zone** per branch that deploys, which serves as that branch's preview and moves to its newest release.
 
-- **A branch pull zone** per branch that deploys, which serves as that branch's preview and moves to its newest release.
 Production is the branch pull zone of the production branch; the site's custom hostnames go on it, added once by hand. A switch sends only the fields it sets, so hostnames stay. Measured on bunny.net on 2026-11-30: a custom hostname on a branch pull zone kept its settings through a deploy and a rollback, and after the rollback served the release the branch pointed at.
 
 Every `b-cdn.net` hostname stays out of search engines, except production's while the site has no hostname of its own: then it is the site's only address, and with one it is a second address for the same pages. So each pull zone but that one gets an edge rule that sets `X-Robots-Tag: noindex` on every URL of its own `b-cdn.net` hostname. It is the only edge rule a deploy makes, since it is the one thing about a response the script cannot know: which pull zone serves it. The rule matches no other hostname, so a hostname of the site's own on the same pull zone is never touched. Whether a branch is production is the `production` input, which defaults to the default branch; whether the site has a hostname of its own is read from the pull zone's hostnames on every switch, so a deploy has to follow the adding of a hostname. Measured on bunny.net on 2026-12-15: the URL of a pull request's branch, of a second build of `main` with `production: false` and of every release answered with the header, and production's did not. After a hostname was added to production's pull zone, the header came with the next deploy, on the `b-cdn.net` hostname only, and stayed through a rollback. After the hostname was removed, the next deploy removed the rule.
@@ -81,7 +80,7 @@ Measured on bunny.net on 2026-12-14, with a scoped key that had those twelve per
 
 1. **Build** the site.
 2. **Create the release's storage zone and script** at the same time, since neither needs the other. Set the storage zone's region, tier and replication regions, and its 404 page (see 404 page).
-3. **Create the release pull zone** with the storage zone as its origin and the script as its middleware, its settings and its `noindex` rule (see below). While it is made:
+3. **Create the release pull zone** with the storage zone as its origin and the script as its middleware, its settings (see Pull zone settings) and its `noindex` rule (see Resources). While it is made:
    - **upload `dist/client`** to the root of the zone, keeping paths, and under the site's `base` when it has one (see below). A new zone can refuse uploads for a few seconds, so retry the first one;
    - **set the script's code, variables and secrets**, and publish it.
 4. **Check the release pull zone.** The branch pull zone switches only when this passes.

@@ -60,8 +60,9 @@ check "rewrite 404" 404 "Custom 404" "$H/rewrite/to-404?$(t)"
 check "injected route" 200 "injected route" "$H/injected?$(t)"
 check "public env" 200 "server: server-at-build, client: client-default" "$H/public-env?$(t)"
 check "request url https" 200 '"astroUrl":"https://' "$H/request.json?$(t)"
-IP=$(curl -s -m 30 https://api.ipify.org)
-check "clientAddress" 200 "\"clientAddress\":\"$IP\"" "$H/client-address.json?$(t)"
-check "clientAddress spoofed" 200 "\"clientAddress\":\"$IP\"" -H "x-real-ip: 6.6.6.6" -H "x-forwarded-for: 7.7.7.7" "$H/client-address.json?$(t)"
-check "clientAddress POST" 200 "\"clientAddress\":\"$IP\"" -X POST -H "origin: $H" -d m=1 "$H/client-address.json"
+# Over IPv4 on both sides: on a connection with IPv6 the script sees that address, and ipify answers the IPv4 one.
+IP=$(curl -4 -s -m 30 https://api.ipify.org)
+check "clientAddress" 200 "\"clientAddress\":\"$IP\"" -4 "$H/client-address.json?$(t)"
+check "clientAddress spoofed" 200 "\"clientAddress\":\"$IP\"" -4 -H "x-real-ip: 6.6.6.6" -H "x-forwarded-for: 7.7.7.7" "$H/client-address.json?$(t)"
+check "clientAddress POST" 200 "\"clientAddress\":\"$IP\"" -4 -X POST -H "origin: $H" -d m=1 "$H/client-address.json"
 report regress
