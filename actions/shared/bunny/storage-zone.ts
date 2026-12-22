@@ -36,9 +36,9 @@ export const uploadFile = async ({
   path: string;
   body: Uint8Array;
 }) => {
-  const url = new URL(`https://${storageZone.StorageHostname}`);
-  // The URL encodes spaces, # and ? in the path; a % in a file name it leaves as it is.
-  url.pathname = posix.join(storageZone.Name, path);
+  // Each part encoded once: the URL itself leaves a % as it is, so a%20b.txt would be written as "a b.txt".
+  const encoded = posix.join(storageZone.Name, path).split("/").map(encodeURIComponent).join("/");
+  const url = new URL(encoded, `https://${storageZone.StorageHostname}`);
 
   // A new zone refused uploads for 1 to 5 s after it was made. A connection that broke is tried again too:
   // writing the same file twice leaves the same file.
@@ -68,19 +68,4 @@ export const uploadFile = async ({
 
     await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
   }
-};
-
-/** Reads one file of a zone, or undefined when the zone has none at that path. */
-export const getFile = async ({ storageZone, path }: { storageZone: StorageZoneResponse; path: string }) => {
-  const url = new URL(`https://${storageZone.StorageHostname}`);
-  url.pathname = posix.join(storageZone.Name, path);
-
-  const response = await fetch(url, { headers: { AccessKey: storageZone.Password } });
-  if (response.status === 404) {
-    return undefined;
-  }
-  if (!response.ok) {
-    throw new Error(`Reading ${path} answered ${response.status}.`);
-  }
-  return response.text();
 };
