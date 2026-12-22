@@ -16,7 +16,6 @@ export type PullZoneUpdate = {
   EnableSmartCache?: boolean;
   /** -1 respects the origin's Cache-Control. */
   CacheControlMaxAgeOverride?: number;
-  CacheControlPublicMaxAgeOverride?: number;
   IgnoreQueryStrings?: boolean;
   /** Keeps the cache of each hostname apart. */
   EnableHostnameVary?: boolean;

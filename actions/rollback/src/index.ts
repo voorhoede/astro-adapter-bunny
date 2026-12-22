@@ -1,5 +1,4 @@
-import { getInput, getMultilineInput, info, setFailed, setOutput, setSecret, warning } from "@actions/core";
-import { getPullZone } from "../../shared/bunny/pull-zone.ts";
+import { getInput, getMultilineInput, info, setFailed, setOutput, setSecret } from "@actions/core";
 import { getScript, updateScriptValues } from "../../shared/bunny/script.ts";
 import { getStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { createDeployment, deployedReleases, isProductionDeployment } from "../../shared/github/deployments.ts";

@@ -41,7 +41,7 @@ export const commitSha = (): string => context.payload.pull_request?.head.sha ??
  * its attempt, so every build is a release of its own, also a rebuild of the
  * same commit, and a name is never used twice, which bunny.net refuses for a
  * while after a delete. A deploy that runs again in the same attempt goes on
- * with its own release. The commit is in the release file and the deployment.
+ * with its own release. The commit is in the deployment.
  */
 export const releaseName = () => {
   const hash = createHash("sha256").update(`${context.runId}-${context.runAttempt}`).digest("hex").slice(0, 8);
