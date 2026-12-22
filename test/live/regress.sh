@@ -1,5 +1,5 @@
-#!/bin/zsh
-source ${0:A:h}/lib.sh
+#!/bin/bash
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 check "on-demand /" 200 "" "$H/?$(t)"
 check "dynamic route" 200 "Product 42" "$H/products/42?$(t)"
 check "catch-all" 200 "Docs: intro" "$H/docs/intro?$(t)"

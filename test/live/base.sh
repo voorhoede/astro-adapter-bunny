@@ -1,6 +1,6 @@
-#!/bin/zsh
+#!/bin/bash
 # usage: base.sh <variant>   checks a build with base: '/docs', uploaded under docs/
-source ${0:A:h}/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 A=$(ls $WORK/$1/dist/client/_astro | grep -m1 '\.css$\|\.svg$')
 check "base root" 200 "" "$H/docs/?$(t)"
 check "prerendered page" 200 "<h1>About" "$H/docs/about?$(t)"

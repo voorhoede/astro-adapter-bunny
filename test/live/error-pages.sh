@@ -1,6 +1,6 @@
-#!/bin/zsh
+#!/bin/bash
 # usage: [P=<base>] error-pages.sh <label>
-source ${0:A:h}/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 check "GET missing" 404 "Custom 404" "$H$P/missing?$(t)"
 check "GET missing nested" 404 "Custom 404" "$H$P/a/b/c?$(t)"
 check "GET dynamic not generated" 404 "Custom 404" "$H$P/blog/c?$(t)"

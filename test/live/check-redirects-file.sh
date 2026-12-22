@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 # usage: check-redirects-file.sh <dist dir>
 D=$1; pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1"; fi; }

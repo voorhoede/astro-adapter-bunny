@@ -1,5 +1,5 @@
-#!/bin/zsh
-source ${0:A:h}/lib.sh
+#!/bin/bash
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 loc() { echo "^location: $1[[:space:]]*\$"; }
 A=$(ls $WORK/$1/dist/client/_astro | head -1)
 case $1 in

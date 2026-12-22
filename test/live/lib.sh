@@ -1,6 +1,6 @@
 # Shared helpers for the live checks. Source it; it reads test/live/.env.
-LIVE=${0:A:h}
-ROOT=${LIVE:h:h}
+LIVE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd -- "$LIVE/../.." && pwd)
 WORK=$LIVE/.work
 mkdir -p $WORK
 [ -f $LIVE/.env ] && source $LIVE/.env
@@ -32,7 +32,7 @@ variant() {
   rm -rf $dir && mkdir -p $dir
   (cd $ROOT/test/adapter-test && tar --exclude node_modules --exclude dist --exclude .astro --exclude .bunny -cf - .) | (cd $dir && tar -xf -)
   ln -s $ROOT/test/adapter-test/node_modules $dir/node_modules
-  [ -n "$config" ] && sed -i '' "s|defineConfig({|defineConfig({ $config|" $dir/astro.config.mjs
+  [ -n "$config" ] && sed -i.bak "s|defineConfig({|defineConfig({ $config|" $dir/astro.config.mjs && rm -f $dir/astro.config.mjs.bak
   [ -n "$fixtures" ] && cp -R $LIVE/fixtures/$fixtures/. $dir/
   echo $dir
 }
@@ -57,7 +57,7 @@ upload() {
   done)
 }
 
-publish() { (cd ${1:h} && timeout 120 bunny --profile ${BUNNY_PROFILE:-default} scripts deploy ${1:t} $BUNNY_TEST_SCRIPT_ID >/dev/null 2>&1) || echo "publish failed"; }
+publish() { (cd "$(dirname -- "$1")" && timeout 120 bunny --profile ${BUNNY_PROFILE:-default} scripts deploy "$(basename -- "$1")" $BUNNY_TEST_SCRIPT_ID >/dev/null 2>&1) || echo "publish failed"; }
 purge() { api POST /pullzone/$BUNNY_TEST_PULL_ZONE_ID/purgeCache >/dev/null 2>&1; }
 settle() { perl -e 'select(undef,undef,undef,40)'; }
 
