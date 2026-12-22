@@ -92,6 +92,10 @@ jobs:
         include:
           - { site: shop, environment: Shop }
           - { site: blog, environment: Blog }
+    # Waits for a deploy of the same branch and site that is still running, which could otherwise make its pull zone again after the teardown.
+    concurrency:
+      group: deploy-${{ github.head_ref }}-${{ matrix.site }}
+      cancel-in-progress: false
     steps:
       - uses: voorhoede/astro-adapter-bunny/actions/teardown@v0.5.0
         with:
@@ -100,7 +104,13 @@ jobs:
           environment: ${{ matrix.environment }} Pull Request
 ```
 
-A rollback picks the site with a `workflow_dispatch` input of type `choice` and passes it as `site` and `working_directory: sites/<site>`.
+A rollback picks the site with a `workflow_dispatch` input of type `choice` and passes it as `site` and `working_directory: sites/<site>`. It shares the concurrency group of that site's deploy too, so the two never switch the pull zone at the same time:
+
+```yaml
+concurrency:
+  group: deploy-${{ github.ref_name }}-${{ inputs.site }}
+  cancel-in-progress: false
+```
 
 ## A second build of the same branch
 
@@ -110,6 +120,10 @@ Sometimes one branch is built twice, such as a production build and a build for 
     strategy:
       matrix:
         build: [production, editors]
+    # Per build: in one group, the builds would cancel or wait for each other.
+    concurrency:
+      group: deploy-${{ github.head_ref || github.ref_name }}-${{ matrix.build }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       BUNNY_SITE: ${{ matrix.build == 'editors' && 'shop-editors' || 'shop' }}
       ENVIRONMENT: ${{ matrix.build == 'editors' && 'Editors' || 'Production' }}
