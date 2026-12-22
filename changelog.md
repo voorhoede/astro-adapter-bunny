@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `security.csp`, the build warns when `public/_headers` has a Content-Security-Policy for a prerendered page. The page gets Astro's.
 - With a `base`, a prerendered page's policy is set on the page's path under the base.
 - A file with a literal `%` in its name, such as `a%20b.txt`, is uploaded under that name. It was written as `a b.txt`, over a file of that name, and a name such as `50%.txt` was not a valid address.
+- `create-deployment` and `rollback` mark every earlier deployment of the branch in the environment inactive. They looked at the newest 20 of all branches, so an older one could stay active.
 
 ## [0.5.0] - 2026-12-18
 

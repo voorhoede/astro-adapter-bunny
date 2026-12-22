@@ -122,19 +122,10 @@ export const createDeployment = async ({
   });
 
   // GitHub marks earlier deployments inactive by itself, except in a production environment, so this does it for both.
-  const { data: earlier } = await client.rest.repos.listDeployments({
-    ...context.repo,
-    environment,
-    per_page: 20,
-  });
-  for (const other of earlier) {
-    if (other.id === deployment.id) {
-      continue;
+  for (const earlier of await listDeployments({ environment })) {
+    if (earlier.id !== deployment.id && earlier.branch === branch) {
+      await markInactive({ id: earlier.id });
     }
-    if ((other.payload as { branch?: string }).branch !== branch) {
-      continue;
-    }
-    await markInactive({ id: other.id });
   }
 
   return deployment.id;

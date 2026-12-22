@@ -50,6 +50,13 @@ export const startGitHubApi = async ({ stateFile, branches }: { stateFile: strin
         .filter((deployment) => !environment || deployment.environment === environment)
         .filter((deployment) => !ref || deployment.ref === ref || deployment.sha === ref)
         .sort((a, b) => b.id - a.id);
+      // The client reads the next page from this header, and stops without it.
+      if (page * perPage < matching.length) {
+        const next = new URL(url.href);
+        next.host = request.headers.host ?? "";
+        next.searchParams.set("page", String(page + 1));
+        response.setHeader("link", `<${next.href}>; rel="next"`);
+      }
       return send(200, matching.slice((page - 1) * perPage, page * perPage).map(view));
     }
 
