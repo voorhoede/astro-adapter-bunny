@@ -1,5 +1,6 @@
 import type { BaseApp } from "astro/app";
-import { getClientAddress, toVisitorRequest } from "./bunny-helpers.ts";
+import { getClientAddress } from "./bunny-helpers.ts";
+import { toVisitorRequest } from "./visitor-request.ts";
 import { withRenderedCacheControl } from "./cache-control.ts";
 
 declare const Bunny: {

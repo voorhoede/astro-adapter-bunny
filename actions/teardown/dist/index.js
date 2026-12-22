@@ -16611,13 +16611,6 @@ const requestList = async (path, search) => {
 		if (!result.HasMoreItems) return items;
 	}
 };
-// shared/bunny/pull-zone.ts
-const getPullZone = async ({ name }) => {
-	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
-};
-const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
-const listPullZones = ({ search }) => requestList("pullzone", { search });
-const deletePullZone = ({ id }) => request$1("DELETE", posix.join("pullzone", String(id)));
 // ../node_modules/@actions/github/lib/context.js
 var Context = class {
 	/**
@@ -35912,6 +35905,55 @@ const context = new Context();
 function getOctokit(token, options, ...additionalPlugins) {
 	return new (GitHub.plugin(...additionalPlugins))(getOctokitOptions(token, options));
 }
+// shared/github/names.ts
+const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const MAX_NAME = 60;
+/**
+* The site and its owner, such as astro-adapter-bunny-voorhoede. The site is
+* the `site` input, or the repository's name; the owner always follows, so two
+* owners never share names. Every resource of it ends with this, after the
+* commit or the branch it is for.
+*/
+const siteName = () => {
+	const site = `${sanitizeName(getInput("site") || context.repo.repo)}-${sanitizeName(context.repo.owner)}`;
+	if (site.length > 51) throw new Error(`The site name ${site} is longer than 51 characters, which leaves no room for a release.`);
+	return site;
+};
+/** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
+const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
+/** Whether a name is a release of this site, as releaseName makes it. */
+const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(name);
+/** Whether a resource belongs to this site: a release or a branch pull zone. */
+const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
+/**
+* The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
+* A branch too long to fit gets the name with the hash. Two branches can come
+* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
+*/
+const branchPullZoneName = (branch) => {
+	const name = `${sanitizeName(branch)}-${siteName()}`;
+	if (name.length <= MAX_NAME) return name;
+	return uniqueBranchPullZoneName(branch);
+};
+/**
+* A branch's pull zone name with a short hash of its full name, cut to fit,
+* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
+* to it: not one that starts alike and is too long, and not one whose name
+* only differs in case or punctuation.
+*/
+const uniqueBranchPullZoneName = (branch) => {
+	const site = siteName();
+	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
+	const room = MAX_NAME - site.length - hash.length - 2;
+	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
+};
+// shared/bunny/pull-zone.ts
+const getPullZone = async ({ name }) => {
+	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+};
+const getPullZoneById = ({ id }) => request$1("GET", posix.join("pullzone", String(id)));
+const listPullZones = ({ search }) => requestList("pullzone", { search });
+const deletePullZone = ({ id }) => request$1("DELETE", posix.join("pullzone", String(id)));
 // shared/github/deployments.ts
 const octokit = () => getOctokit(getInput("github_token", { required: true }));
 /**
@@ -35989,48 +36031,6 @@ const deleteDeployment = async ({ id }) => {
 };
 /** Whether the branch is the repository's default branch, which deploys go live from. */
 const isProductionBranch = (branch) => branch === context.payload.repository?.default_branch;
-// shared/github/names.ts
-const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-const MAX_NAME = 60;
-/**
-* The site and its owner, such as astro-adapter-bunny-voorhoede. The site is
-* the `site` input, or the repository's name; the owner always follows, so two
-* owners never share names. Every resource of it ends with this, after the
-* commit or the branch it is for.
-*/
-const siteName = () => {
-	const site = `${sanitizeName(getInput("site") || context.repo.repo)}-${sanitizeName(context.repo.owner)}`;
-	if (site.length > 51) throw new Error(`The site name ${site} is longer than 51 characters, which leaves no room for a release.`);
-	return site;
-};
-/** The branch that was pushed, or the pull request's own branch; on a pull request context.ref is refs/pull/<n>/merge. */
-const branchName = () => context.payload.pull_request?.head.ref ?? context.ref.replace("refs/heads/", "");
-/** Whether a name is a release of this site, as releaseName makes it. */
-const isReleaseName = (name) => new RegExp(`^[0-9a-f]{8}-${siteName()}$`).test(name);
-/** Whether a resource belongs to this site: a release or a branch pull zone. */
-const isSiteResource = (name) => name.endsWith(`-${siteName()}`);
-/**
-* The name of a branch's pull zone, such as feat-try-astro-adapter-bunny-voorhoede.
-* A branch too long to fit gets the name with the hash. Two branches can come
-* to the same name; see branch-pull-zone.ts for which pull zone is a branch's.
-*/
-const branchPullZoneName = (branch) => {
-	const name = `${sanitizeName(branch)}-${siteName()}`;
-	if (name.length <= MAX_NAME) return name;
-	return uniqueBranchPullZoneName(branch);
-};
-/**
-* A branch's pull zone name with a short hash of its full name, cut to fit,
-* such as feat-try-3f9a1c-astro-adapter-bunny-voorhoede. No other branch comes
-* to it: not one that starts alike and is too long, and not one whose name
-* only differs in case or punctuation.
-*/
-const uniqueBranchPullZoneName = (branch) => {
-	const site = siteName();
-	const hash = createHash("sha256").update(branch).digest("hex").slice(0, 6);
-	const room = MAX_NAME - site.length - hash.length - 2;
-	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
-};
 // shared/bunny/storage-zone.ts
 const getStorageZone = async ({ name }) => {
 	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);

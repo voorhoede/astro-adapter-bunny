@@ -8,15 +8,13 @@ import { isProductionDeployment } from "../../shared/github/deployments.ts";
 import { branchName, pullZoneUrl, releaseName } from "../../shared/github/names.ts";
 import { claimBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
 import { uploadReleaseFile } from "../../shared/releases/release-file.ts";
-import { withNoindex } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { waitForRelease } from "../../shared/releases/wait-for-release.ts";
 import { loadConfig } from "../../shared/config.ts";
-import { buildEdgeRules } from "./build-edge-rules.ts";
 import { checkSecrets } from "./check-secrets.ts";
 import { readManifest } from "./manifest.ts";
 import { parseLines } from "../../shared/parse-lines.ts";
-import { listFiles, uploadFiles } from "./upload-files.ts";
+import { uploadFiles } from "./upload-files.ts";
 
 try {
   // The site's folder, with its build and bunny.config.ts, such as one site of several in a repository.
@@ -34,8 +32,6 @@ try {
   const config = await loadConfig(getInput("config"));
   const name = releaseName();
   const clientDir = manifest.assets.dir;
-  const hasScript = manifest.script !== undefined;
-  const rules = buildEdgeRules({ manifest, files: await listFiles(clientDir) });
 
   // 1. Storage zone and script at the same time: neither needs the other. Each is found first, so a deploy that failed halfway can run again.
   const [storageZone, script] = await Promise.all([
@@ -52,9 +48,6 @@ try {
       });
     })(),
     (async () => {
-      if (!hasScript) {
-        return undefined;
-      }
       const existing = await getScript({ name });
       if (existing) {
         return existing;
@@ -76,8 +69,9 @@ try {
         id: pullZone.Id,
         name,
         storageZoneId: storageZone.Id,
-        scriptId: script?.Id,
-        rules: withNoindex({ name, rules }),
+        scriptId: script.Id,
+        // A release's own URL is never for search engines.
+        noindex: true,
         settings: config.pullZone,
       });
     })(),
@@ -94,17 +88,12 @@ try {
       // Last, so a pull zone that answers with it has every other file.
       await uploadReleaseFile({ storageZone, release: name });
     })(),
-    (async () => {
-      if (!script || !manifest.script) {
-        return;
-      }
-      await publishScript({
-        id: script.Id,
-        code: readFileSync(manifest.script.entry, "utf8"),
-        variables,
-        secrets,
-      });
-    })(),
+    publishScript({
+      id: script.Id,
+      code: readFileSync(manifest.script.entry, "utf8"),
+      variables,
+      secrets,
+    }),
   ]);
 
   // 3. The release answers on its own URL before the visitors of its branch get it.
@@ -119,8 +108,7 @@ try {
     pullZone: await claimBranchPullZone({ branch: branchName(), storageZoneId: storageZone.Id }),
     release: name,
     storageZoneId: storageZone.Id,
-    scriptId: script?.Id,
-    rules,
+    scriptId: script.Id,
     settings: config.pullZone,
     production: isProductionDeployment(branchName()),
   });

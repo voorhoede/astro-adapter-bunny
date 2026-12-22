@@ -6,14 +6,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The shape bunny.net's CLI reads from `.bunny/build.json`; our own fields live under one key it ignores.
-export async function writeBuildManifest(
-  config: AstroConfig,
-  {
-    hasServer,
-    hasRedirects,
-    hasHeaders,
-  }: { hasServer: boolean; hasRedirects: boolean; hasHeaders: boolean },
-): Promise<void> {
+export async function writeBuildManifest(config: AstroConfig): Promise<void> {
   const root = fileURLToPath(config.root);
   const outDir = fileURLToPath(config.outDir);
   const fromRoot = (path: string) => relative(root, path).split(sep).join("/");
@@ -24,12 +17,10 @@ export async function writeBuildManifest(
 
   const clientDir = fileURLToPath(config.build.client);
   const scriptFile = join(outDir, "index.js");
-  const server = hasServer && {
-    script: {
-      entry: fromRoot(scriptFile),
-      type: "middleware",
-      bytes: (await stat(scriptFile)).size,
-    },
+  const script = {
+    entry: fromRoot(scriptFile),
+    type: "middleware",
+    bytes: (await stat(scriptFile)).size,
   };
 
   const env = Object.entries(config.env.schema)
@@ -47,26 +38,16 @@ export async function writeBuildManifest(
     manifestVersion: 1,
     adapter: { package: adapterPackage.name, version: adapterPackage.version },
     framework: { name: "astro", version: astro.version },
-    kind: hasServer ? "ssr" : "static",
-    ...server,
+    // Every site has a script, also when nothing is rendered on demand.
+    kind: "ssr",
+    script,
     assets: { dir: fromRoot(clientDir) },
-    ...(hasServer && {
-      requires: {
-        pullZone: { disableCookies: false, enableSmartCache: false },
-        ...(env.length > 0 && { env }),
-      },
-      dev: { command: "astro dev" },
-    }),
-    astroAdapterBunny: {
-      trailingSlash: config.trailingSlash,
-      base: config.base,
-      buildFormat: config.build.format,
-      assetsDir: config.build.assets,
-      ...(hasRedirects && {
-        redirects: fromRoot(join(clientDir, "_redirects")),
-      }),
-      ...(hasHeaders && { headers: fromRoot(join(clientDir, "_headers")) }),
+    requires: {
+      pullZone: { disableCookies: false, enableSmartCache: false },
+      ...(env.length > 0 && { env }),
     },
+    dev: { command: "astro dev" },
+    astroAdapterBunny: { base: config.base },
   };
 
   const file = join(root, ".bunny", "build.json");

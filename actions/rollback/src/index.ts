@@ -1,12 +1,10 @@
 import { getInput, getMultilineInput, info, setFailed, setOutput, setSecret, warning } from "@actions/core";
-import { readEdgeRules } from "../../shared/bunny/edge-rules.ts";
 import { getPullZone } from "../../shared/bunny/pull-zone.ts";
 import { getScript, updateScriptValues } from "../../shared/bunny/script.ts";
 import { getStorageZone } from "../../shared/bunny/storage-zone.ts";
 import { createDeployment, deployedReleases, isProductionDeployment } from "../../shared/github/deployments.ts";
 import { branchName, siteName } from "../../shared/github/names.ts";
 import { findBranchPullZone } from "../../shared/releases/branch-pull-zone.ts";
-import { buildRules } from "../../shared/releases/release-rules.ts";
 import { switchPullZone } from "../../shared/releases/switch-pull-zone.ts";
 import { loadConfig } from "../../shared/config.ts";
 import { parseLines } from "../../shared/parse-lines.ts";
@@ -24,18 +22,11 @@ try {
     commit: getInput("commit"),
   });
 
-  const storageZone = await getStorageZone({ name });
-  if (!storageZone) {
+  // A release is its files and its script, which has its headers and redirects.
+  const [storageZone, script] = await Promise.all([getStorageZone({ name }), getScript({ name })]);
+  if (!storageZone || !script) {
     throw new Error(`No release ${name}: it was never deployed, or a clean-up deleted it.`);
   }
-
-  // There is no build to make edge rules from; the release's own pull zone has those of its build.
-  const releasePullZone = await getPullZone({ name });
-  if (!releasePullZone) {
-    throw new Error(`Release ${name} has no pull zone of its own, so its edge rules are unknown.`);
-  }
-  const rules = buildRules(await readEdgeRules({ pullZoneId: releasePullZone.Id }));
-  const script = await getScript({ name });
   const config = await loadConfig(getInput("config"));
 
   // The release's script has the values of its own deploy, such as a token rotated since; these replace them before it serves again.
@@ -45,12 +36,8 @@ try {
     setSecret(value);
   }
   if (Object.keys(secrets).length + Object.keys(variables).length > 0) {
-    if (script) {
-      await updateScriptValues({ id: script.Id, variables, secrets });
-      info(`Set ${Object.keys(secrets).length} secrets and ${Object.keys(variables).length} variables on ${name}`);
-    } else {
-      warning(`Release ${name} has no script, so its secrets and variables are not set.`);
-    }
+    await updateScriptValues({ id: script.Id, variables, secrets });
+    info(`Set ${Object.keys(secrets).length} secrets and ${Object.keys(variables).length} variables on ${name}`);
   }
 
   const pullZone = await findBranchPullZone(branch);
@@ -62,8 +49,7 @@ try {
     pullZone,
     release: name,
     storageZoneId: storageZone.Id,
-    scriptId: script?.Id,
-    rules,
+    scriptId: script.Id,
     settings: config.pullZone,
     production: isProductionDeployment(branch),
   });

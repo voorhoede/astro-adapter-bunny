@@ -35,21 +35,21 @@ Build-time code runs in Node while Astro builds; runtime code is bundled into th
 | Module | What it does |
 | --- | --- |
 | `rolldown.config.ts` | Builds the exports into `dist/`. |
-| `src/index.ts` | The Astro integration: config overrides, the build output, and bundling the server into `dist/index.js` when Astro built one. |
+| `src/index.ts` | The Astro integration: config overrides, the build output, and bundling the script into `dist/index.js`. |
 | `src/lib/build/lib/adapter.ts` | What the adapter declares to Astro, and the server build config that resolves Deno first. |
 | `src/lib/build/lib/image-service.ts` | Turns the `imageService` option into Astro's build and runtime image services. |
-| `src/lib/build/lib/bundle-server.ts` | The Rolldown pass that turns Astro's server entry into one file, with Node builtins as `node:` imports. |
+| `src/lib/build/lib/bundle-server.ts` | The Rolldown pass that turns a script's entry into one file, with the site's headers and redirects in it and Node builtins as `node:` imports. |
 | `src/lib/build/lib/check-script.ts` | Fails the build on a script over 10 MB or with a builtin bunny.net cannot run, and warns above 7 MB. |
-| `src/lib/build/lib/print-redirects.ts` | Writes Astro's `redirects` in the `_redirects` format. |
-| `src/lib/build/lib/print-headers.ts` | Writes each prerendered page's Content-Security-Policy in the `_headers` format. |
-| `src/lib/build/lib/write-static-files.ts` | Appends the redirects and headers to `_redirects` and `_headers` in the client build, after a site's own lines. |
+| `src/lib/build/lib/site-files.ts` | Parses `_headers` and `_redirects`, and builds the table of headers per path. |
+| `src/lib/build/lib/read-site.ts` | Reads the site's `_headers` and `_redirects` and Astro's policies into what the script needs, and takes the two files out of the client build. |
 | `src/lib/build/lib/write-script.ts` | Bundles, checks and writes `dist/index.js`. |
 | `src/lib/build/lib/write-build-manifest.ts` | Writes `.bunny/build.json`, the build manifest in bunny.net's shape. |
+| `src/lib/runtime/lib/site.ts` | The site's headers and redirects as the build wrote them into the script, and applying them to a request and a response. |
+| `src/lib/runtime/lib/visitor-request.ts` | Rebuilds the request the visitor made from the one the script gets. |
 | `src/lib/runtime/script.ts` | The Edge Script: asks storage first for GET and HEAD and renders on a 404, renders other methods directly, and answers 405 for those on stored paths. |
 | `src/lib/runtime/lib/render-app.ts` | Renders a request with Astro, with the visitor's request and address, and sets `private, no-store` when the response has no `Cache-Control`. |
 | `src/lib/runtime/lib/bunny-helpers.ts` | Translates between bunny.net and Astro: the visitor's request, the storage request and response, the client address, and whether a path is stored. |
-| `src/lib/runtime/lib/deploy-folder.ts` | Strips the deploy folder an edge rule puts in front of the path, and adds it back for storage, or adds the folder bunny.net's CLI names. |
-| `src/lib/runtime/lib/needs-trailing-slash-redirect.ts` | Tells whether a path needs Astro's trailing slash redirect before it goes to storage. |
+| `src/lib/runtime/lib/trailing-slash-redirect.ts` | Astro's trailing slash redirect for a path before it goes to storage. |
 | `src/lib/runtime/lib/cache-control.ts` | The `Cache-Control` for rendered responses and stored files. |
 | `src/lib/runtime/lib/content-type.ts` | The content type for extensions storage answers as `application/octet-stream`. |
 | `src/lib/preview/preview.ts` | `astro preview`: starts the built `run-script.js` with Deno and stops it with the preview. |
@@ -72,8 +72,9 @@ test/live/run.sh regress formats           # some suites
 | `formats` | `build.format` `'file'` and `'preserve'` |
 | `trailing` | `trailingSlash` `'always'` and `'never'` |
 | `errors` | A prerendered `404.astro` through `Custom404FilePath` |
-| `manifest` | `.bunny/build.json` and `dist/_redirects`, without a deploy |
+| `manifest` | `.bunny/build.json` and the script's table of redirects, without a deploy |
 | `base` | `base: '/docs'`, from the root and from a deploy folder |
+| `csp` | `security.csp`: each prerendered page's policy as a header |
 
 `test/live/run.sh` builds the package first. Builds and downloads land in `test/live/.work`, which git ignores. A run leaves the zone on the test app, from the root, without edge rules.
 

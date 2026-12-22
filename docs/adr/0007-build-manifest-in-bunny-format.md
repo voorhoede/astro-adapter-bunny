@@ -30,7 +30,7 @@ For where a release's files live:
 
 ## Decision outcome
 
-bunny.net's manifest format, and files at the root. The build writes `.bunny/build.json` in bunny.net's shape, with `type: "middleware"`, the `astro:env` secrets in `requires.env`, and our own fields under `astroAdapterBunny`: `trailingSlash`, `base`, `buildFormat`, `assetsDir`, and the paths of `dist/client/_redirects` and `dist/client/_headers`. The script serves the files at the root of its pull zone's storage zone, and knows no deploy folder.
+bunny.net's manifest format, and files at the root. The build writes `.bunny/build.json` in bunny.net's shape, with `type: "middleware"`, the `astro:env` secrets in `requires.env`, and our own field under `astroAdapterBunny`: `base`, the folder to upload to. What else a deploy once read there, the script now handles itself. The script serves the files at the root of its pull zone's storage zone, and knows no deploy folder.
 
 ### Consequences
 
@@ -43,4 +43,4 @@ bunny.net's manifest format, and files at the root. The build writes `.bunny/bui
 
 ### Confirmation
 
-The test app writes the manifest with every field above, a static site writes `kind: "static"` without `script` or `requires`, and a custom `outDir` changes the paths. On bunny.net the test app passes its checks with its files at the root of the storage zone.
+The test app writes the manifest with every field above, a site without on-demand routes writes the same fields, and a custom `outDir` changes the paths. On bunny.net the test app passes its checks with its files at the root of the storage zone.

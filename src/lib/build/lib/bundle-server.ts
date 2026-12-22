@@ -1,6 +1,6 @@
 import { builtinModules } from "node:module";
-import { join } from "node:path";
 import { rolldown } from "rolldown";
+import type { Site } from "../../runtime/lib/site.ts";
 
 export type ServerBundle = {
   code: string;
@@ -8,13 +8,12 @@ export type ServerBundle = {
   imports: string[];
 };
 
-export async function bundleServer(
-  serverLocation: string,
-  serverEntryFile: string,
-): Promise<ServerBundle> {
+export async function bundleServer(entry: string, { site }: { site: Site }): Promise<ServerBundle> {
   const build = await rolldown({
-    input: join(serverLocation, serverEntryFile),
+    input: entry,
     platform: "node",
+    // The script reads the site from this name; see runtime/lib/site.ts.
+    transform: { define: { __ASTRO_ADAPTER_BUNNY_SITE__: JSON.stringify(site) } },
     plugins: [
       {
         name: "node-prefix",

@@ -103,4 +103,4 @@ The teardown deletes the branch's pull zone, its releases and their deployments.
 
 ## Search engines
 
-Previews are public URLs. Keep them out of search engines with an `X-Robots-Tag: noindex` header on every build but production, for example from a `public/_headers` file that the build writes for previews only; the deploy turns `_headers` into edge rules. Set Astro's `site` to the production domain for every build, so a preview's canonical URLs point at production.
+Previews are public URLs. The deploy keeps every `b-cdn.net` hostname but production's out of search engines with `X-Robots-Tag: noindex`. Set Astro's `site` to the production domain for every build, so a preview's canonical URLs point at production.

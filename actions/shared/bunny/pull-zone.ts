@@ -1,8 +1,7 @@
 import { posix } from "node:path";
 import { request, requestList } from "./request.ts";
-import type { EdgeRule } from "./types/edgerule.ts";
 import type { ForceSSL, PullZone, PullZoneResponse, PullZoneUpdate } from "./types/pullzone.ts";
-import { edgeRuleChanges } from "./edge-rules.ts";
+import { setNoindexRule } from "../releases/noindex-rule.ts";
 
 export const getPullZone = async ({ name }: { name: string }) => {
   const pullZones = await listPullZones({ search: name });
@@ -29,41 +28,33 @@ export const purgePullZone = ({ id }: { id: number }) =>
   request("POST", posix.join("pullzone", String(id), "purgeCache"));
 
 /**
- * Points a pull zone at a release, with the settings of docs/deploy.md and
- * the release's edge rules. Running it again is safe, so it also repairs a
- * pull zone an earlier run left halfway.
+ * Points a pull zone at a release, with the settings of docs/deploy.md.
+ * Running it again is safe, so it also repairs a pull zone an earlier run left
+ * halfway.
  */
 export const configurePullZone = async ({
   id,
   name,
   storageZoneId,
   scriptId,
-  rules,
+  noindex,
   settings,
 }: {
   id: number;
   name: string;
   storageZoneId: number;
-  scriptId?: number;
-  rules: EdgeRule[];
+  scriptId: number;
+  /** Whether the pull zone's b-cdn.net hostname stays out of search engines. */
+  noindex: boolean;
   /** The settings the site chose in bunny.config.ts. */
   settings: PullZoneUpdate;
 }) => {
-  // A site with a script sets Cache-Control itself, so the pull zone respects it.
-  let cache: PullZoneUpdate = { CacheControlMaxAgeOverride: -1 };
-  if (!scriptId) {
-    // A static site has no script: cache at the edge for 30 days, browsers revalidate.
-    cache = { CacheControlMaxAgeOverride: 2592000, CacheControlPublicMaxAgeOverride: 0 };
-  }
-
-  // Read first, so the rule requests below go out at the same moment as the switch.
-  const ruleChanges = await edgeRuleChanges({ pullZoneId: id, rules });
+  // Before the release: a response cached without the rule would keep serving without it.
+  await setNoindexRule({ pullZoneId: id, name, noindex });
 
   const hostname = new URL("https://b-cdn.net");
   hostname.hostname = `${name}.b-cdn.net`;
 
-  // The switch and every rule at once: bunny.net takes no rules in the pull zone's own call, and one after another,
-  // a pull zone served the new release with the old release's headers for seconds.
   await Promise.all([
     // Origin type, storage zone and script in one call: without OriginType, bunny.net kept the old storage zone.
     request("POST", posix.join("pullzone", String(id)), {
@@ -72,22 +63,20 @@ export const configurePullZone = async ({
       ...settings,
       OriginType: 2,
       StorageZoneId: storageZoneId,
-      MiddlewareScriptId: scriptId ?? null,
+      MiddlewareScriptId: scriptId,
       EnableSmartCache: false,
       IgnoreQueryStrings: false,
       DisableCookies: false,
       EnableCacheSlice: false,
-      ...cache,
+      // The script sets Cache-Control on every response, so the pull zone respects it.
+      CacheControlMaxAgeOverride: -1,
+      // A response is cached with the headers of the hostname that asked first. Apart per hostname, the site's own
+      // hostname never gets a page with the noindex of the b-cdn.net one (measured on 2026-12-19).
+      EnableHostnameVary: true,
     } satisfies PullZoneUpdate,
     }),
     request("POST", posix.join("pullzone", String(id), "setForceSSL"), {
       body: { Hostname: hostname.hostname, ForceSSL: true } satisfies ForceSSL,
     }),
-    ...ruleChanges.updates.map((update) => update()),
   ]);
-
-  // Rules the release no longer has, one at a time: see edgeRuleChanges.
-  for (const remove of ruleChanges.deletes) {
-    await remove();
-  }
 };

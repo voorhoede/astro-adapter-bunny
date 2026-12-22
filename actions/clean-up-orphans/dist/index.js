@@ -35931,39 +35931,6 @@ const requestList = async (path, search) => {
 		if (!result.HasMoreItems) return items;
 	}
 };
-// shared/bunny/pull-zone.ts
-const getPullZone = async ({ name }) => {
-	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
-};
-const getPullZoneById = ({ id }) => request("GET", posix.join("pullzone", String(id)));
-const listPullZones = ({ search }) => requestList("pullzone", { search });
-const deletePullZone = ({ id }) => request("DELETE", posix.join("pullzone", String(id)));
-// shared/bunny/storage-zone.ts
-const getStorageZone = async ({ name }) => {
-	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
-};
-const listStorageZones = ({ search }) => requestList("storagezone", { search });
-const deleteStorageZone = ({ id }) => request("DELETE", posix.join("storagezone", String(id)));
-// shared/github/deployments.ts
-const octokit = () => getOctokit(getInput("github_token", { required: true }));
-/**
-* The repository's deployments, newest first, optionally of one environment.
-* Each records the commit as `sha`, and its branch and release in `payload`.
-*/
-const listDeployments = async ({ environment } = {}) => {
-	const client = octokit();
-	return (await client.paginate(client.rest.repos.listDeployments, {
-		...context.repo,
-		...environment && { environment },
-		per_page: 100
-	})).map(toDeployment);
-};
-const toDeployment = (deployment) => ({
-	id: deployment.id,
-	sha: deployment.sha,
-	branch: deployment.payload.branch,
-	release: deployment.payload.release
-});
 // shared/github/names.ts
 const sanitizeName = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const MAX_NAME = 60;
@@ -36004,6 +35971,39 @@ const uniqueBranchPullZoneName = (branch) => {
 	const room = MAX_NAME - site.length - hash.length - 2;
 	return `${sanitizeName(branch).slice(0, room).replace(/-+$/, "")}-${hash}-${site}`;
 };
+// shared/bunny/pull-zone.ts
+const getPullZone = async ({ name }) => {
+	return (await listPullZones({ search: name })).find((pullZone) => pullZone.Name === name);
+};
+const getPullZoneById = ({ id }) => request("GET", posix.join("pullzone", String(id)));
+const listPullZones = ({ search }) => requestList("pullzone", { search });
+const deletePullZone = ({ id }) => request("DELETE", posix.join("pullzone", String(id)));
+// shared/bunny/storage-zone.ts
+const getStorageZone = async ({ name }) => {
+	return (await listStorageZones({ search: name })).find((zone) => zone.Name === name);
+};
+const listStorageZones = ({ search }) => requestList("storagezone", { search });
+const deleteStorageZone = ({ id }) => request("DELETE", posix.join("storagezone", String(id)));
+// shared/github/deployments.ts
+const octokit = () => getOctokit(getInput("github_token", { required: true }));
+/**
+* The repository's deployments, newest first, optionally of one environment.
+* Each records the commit as `sha`, and its branch and release in `payload`.
+*/
+const listDeployments = async ({ environment } = {}) => {
+	const client = octokit();
+	return (await client.paginate(client.rest.repos.listDeployments, {
+		...context.repo,
+		...environment && { environment },
+		per_page: 100
+	})).map(toDeployment);
+};
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
 // shared/github/refs.ts
 /**
 * The repository's branches and tags, each named as `branchName` names the

@@ -44,10 +44,8 @@ suite_manifest() {
   build $ROOT/test/adapter-test >/dev/null
   python3 -I $LIVE/check-manifest.py $ROOT/test/adapter-test ssr
   zsh $LIVE/check-redirects-file.sh $ROOT/test/adapter-test/dist
-  local dir=$(static_app static "build: { inlineStylesheets: 'never' }")
-  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir static
-  dir=$(static_app static-redirects "redirects: { '/old': '/about' }")
-  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir static-redirects
+  local dir=$(static_app prerendered "redirects: { '/old': '/about' }")
+  build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir prerendered
   dir=$(variant outdir "build: { format: 'file' }, outDir: 'build',")
   build $dir >/dev/null; python3 -I $LIVE/check-manifest.py $dir outdir
 }
@@ -55,16 +53,13 @@ suite_manifest() {
 suite_base() {
   local dir=$(variant base "base: '/docs',")
   BASE_PATH=/docs deploy $dir && zsh $LIVE/base.sh base
-  grep -qE '^/docs/old +/about +301$' $dir/dist/client/_redirects && echo "[base redirects file] ok" || echo "FAIL base redirects file"
   python3 -I -c "import json,sys;m=json.load(open('$dir/.bunny/build.json'));print('[base manifest] ok' if m['astroAdapterBunny'].get('base')=='/docs' else 'FAIL base manifest')"
 }
 
 suite_csp() {
   local dir=$(variant csp "security: { csp: true },")
   deploy $dir
-  python3 -I $LIVE/header-rules.py $BUNNY_TEST_PULL_ZONE_ID $dir/dist/client/_headers; settle
   zsh $LIVE/csp.sh csp live
-  rules_down
 }
 
 # The test app uses the package's built exports in dist/.

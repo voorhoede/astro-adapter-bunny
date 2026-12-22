@@ -41,7 +41,7 @@ The third.
 - **A stored file stays at the edge for a day,** so the edge answers it, and answers 304 to a browser that has it. A release's files never change, and switching a pull zone to another release purges it, so the edge never serves a file of a release it no longer points at.
 - **No rule for cookies or errors.** bunny.net does not cache a response that sets a cookie, and does not cache error responses unless the zone is told to. A site that turns `CacheErrorResponses` on chooses to cache errors.
 - **No cache provider.** `routeRules` and `Astro.cache` do nothing at the CDN; a page sets its own `Cache-Control` instead.
-- **A static site without a script** gets the same headers from two pull zone edge rules: URL `*/_astro/*` sets `Cache-Control: public, max-age=31536000, immutable`, and any other URL sets `public, max-age=0, must-revalidate`. Its storage zone sets `Custom404FilePath` to `/404.html`. Without them, storage answered every file with `max-age=25600000` and bunny.net's own 404 page (2026-11-13). Path rules are enough there, since every response is a stored file. bunny.net's `bunny sites` caches a static site at the edge for 30 days with a purge per release instead; that setup is untested here.
+- **A site without on-demand routes** has the same script, so it gets the same headers. Its storage zone sets `Custom404FilePath` to `/404.html`. Without a script, storage answered every file with `max-age=25600000` and bunny.net's own 404 page (2026-11-13).
 
 ### Consequences
 
@@ -50,7 +50,7 @@ The third.
 - Bad: a stored file is correct only because every switch purges; a deploy that changes files without a purge serves the old ones for a day.
 - Bad: a shared cache between visitor and bunny.net may keep a prerendered page for a day after a deploy.
 - Bad: a page that sets a `public` header and varies by cookie is served to the wrong visitor, since the zone ignores `Vary`.
-- Bad: correctness depends on five pull zone settings the adapter cannot set, and for a static site on two edge rules and a storage zone setting as well.
+- Bad: correctness depends on five pull zone settings the adapter cannot set, and for a prerendered 404 page on a storage zone setting as well.
 - Open: a cache provider, and invalidating by tag.
 
 ### Confirmation

@@ -35,7 +35,7 @@ Storage first, so a stored file wins over an on-demand route, as in the Node ada
 - **Prerendered routes are rewritten to their file.** When `app.match(request, true)` returns a prerendered route that is not an endpoint, and the build format is `'file'`, or `'preserve'` for a route that is not an index route, the path without its trailing slash gets `.html`. `/` and every other path pass unchanged, so the pull zone resolves `index.html` and stored files itself.
 - **Redirects are rendered, fallbacks are files.** A redirect route answers 301 or 308 from the script: storage has no file for it, so its 404 reaches Astro with the redirect route, which is not rewritten to `.html`. An i18n fallback to a prerendered page answers the meta refresh page Astro wrote.
 - **A prerendered 404 page comes from storage.** When `404.astro` is prerendered and no on-demand route matches the path, the script passes on storage's 404, which carries the page through `Custom404FilePath`. A route that answers its own 404 keeps it.
-- **A prerendered 404 or 500 page that Astro asks for comes through the pull zone.** The script gives Astro a fetch that requests the page's path on the visitor's host, so the request passes the edge rules and the script like any other.
+- **A prerendered 404 or 500 page that Astro asks for comes through the pull zone.** The script gives Astro a fetch that requests the page's path on the visitor's host: the script cannot read storage itself, and the pull zone can.
 - **Files come from the root of the storage zone.** The script passes paths to storage as the visitor asked them, apart from the rewrite above.
 
 ### Consequences

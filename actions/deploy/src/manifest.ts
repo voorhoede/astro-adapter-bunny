@@ -2,16 +2,10 @@ import { readFileSync } from "node:fs";
 
 /** The part of `.bunny/build.json` the deploy reads; astro-adapter-bunny writes it. */
 export type BuildManifest = {
-  script?: { entry: string };
+  script: { entry: string };
   assets: { dir: string };
   requires?: { env?: { name: string; secret: boolean; optional?: boolean }[] };
-  astroAdapterBunny: {
-    trailingSlash: "always" | "never" | "ignore";
-    base: string;
-    assetsDir: string;
-    redirects?: string;
-    headers?: string;
-  };
+  astroAdapterBunny: { base: string };
 };
 
 export const readManifest = (): BuildManifest => {
