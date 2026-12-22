@@ -36213,8 +36213,8 @@ const updateStorageZone = ({ id, ...settings }) => request$1("POST", posix.join(
 * api.bunny.net with the API key.
 */
 const uploadFile = async ({ storageZone, path, body }) => {
-	const url = new URL(`https://${storageZone.StorageHostname}`);
-	url.pathname = posix.join(storageZone.Name, path);
+	const encoded = posix.join(storageZone.Name, path).split("/").map(encodeURIComponent).join("/");
+	const url = new URL(encoded, `https://${storageZone.StorageHostname}`);
 	for (let attempt = 1;; attempt++) {
 		try {
 			const response = await fetch(url, {

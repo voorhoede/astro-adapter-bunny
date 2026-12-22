@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `security.csp`, the 404 page for a missing path gets the policy of `/404`. It had none.
 - With `security.csp`, the build warns when `public/_headers` has a Content-Security-Policy for a prerendered page. The page gets Astro's.
 - With a `base`, a prerendered page's policy is set on the page's path under the base.
+- A file with a literal `%` in its name, such as `a%20b.txt`, is uploaded under that name. It was written as `a b.txt`, over a file of that name, and a name such as `50%.txt` was not a valid address.
 
 ## [0.5.0] - 2026-12-18
 
