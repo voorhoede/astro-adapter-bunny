@@ -35838,6 +35838,24 @@ function getOctokit(token, options, ...additionalPlugins) {
 // shared/github/deployments.ts
 const octokit = () => getOctokit(getInput("github_token", { required: true }));
 /**
+* The repository's deployments, newest first, optionally of one environment.
+* Each records the commit as `sha`, and its branch and release in `payload`.
+*/
+const listDeployments = async ({ environment } = {}) => {
+	const client = octokit();
+	return (await client.paginate(client.rest.repos.listDeployments, {
+		...context.repo,
+		...environment && { environment },
+		per_page: 100
+	})).map(toDeployment);
+};
+const toDeployment = (deployment) => ({
+	id: deployment.id,
+	sha: deployment.sha,
+	branch: deployment.payload.branch,
+	release: deployment.payload.release
+});
+/**
 * Records a release in the repository's Deployments, and marks the branch's
 * earlier deployments in the environment inactive: only this one runs on the
 * branch's URL now.
@@ -35864,16 +35882,7 @@ const createDeployment = async ({ environment, release, sha, branch, url, produc
 		state: "success",
 		environment_url: url.href
 	});
-	const { data: earlier } = await client.rest.repos.listDeployments({
-		...context.repo,
-		environment,
-		per_page: 20
-	});
-	for (const other of earlier) {
-		if (other.id === deployment.id) continue;
-		if (other.payload.branch !== branch) continue;
-		await markInactive({ id: other.id });
-	}
+	for (const earlier of await listDeployments({ environment })) if (earlier.id !== deployment.id && earlier.branch === branch) await markInactive({ id: earlier.id });
 	return deployment.id;
 };
 const markInactive = async ({ id }) => {

@@ -36258,16 +36258,7 @@ const createDeployment = async ({ environment, release, sha, branch, url, produc
 		state: "success",
 		environment_url: url.href
 	});
-	const { data: earlier } = await client.rest.repos.listDeployments({
-		...context.repo,
-		environment,
-		per_page: 20
-	});
-	for (const other of earlier) {
-		if (other.id === deployment.id) continue;
-		if (other.payload.branch !== branch) continue;
-		await markInactive({ id: other.id });
-	}
+	for (const earlier of await listDeployments({ environment })) if (earlier.id !== deployment.id && earlier.branch === branch) await markInactive({ id: earlier.id });
 	return deployment.id;
 };
 const markInactive = async ({ id }) => {
