@@ -1,5 +1,5 @@
-#!/bin/zsh
-source ${0:A:h}/lib.sh
+#!/bin/bash
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 check "/ prerendered home" 200 "Welcome|astro" "$H/?$(t)"
 check "/index.html" 200 "Welcome|astro" "$H/index.html?$(t)"
 check "/about" 200 "<h1>About" "$H/about?$(t)"

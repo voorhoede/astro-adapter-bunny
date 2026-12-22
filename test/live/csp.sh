@@ -1,7 +1,6 @@
-#!/bin/zsh
+#!/bin/bash
 # usage: csp.sh <variant>   the build of a site with security.csp, and its pages behind the header rules
-source ${0:A:h}/lib.sh
-setopt no_nomatch
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 D=$WORK/$1/dist
 F=$D/client/_headers
 ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1"; fi; }
